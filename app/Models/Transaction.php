@@ -13,6 +13,12 @@ class Transaction extends Model
         return ['is_expensive' => 'boolean', 'amount' => 'decimal:2', 'occurred_at' => 'datetime'];
     }
 
+    protected static function booted(): void {
+        static::creating(function (Transaction $transaction) {
+            $transaction->occurred_at ??= now();
+        });
+    }
+
     public function users(): BelongsTo {
         return $this->belongsTo(User::class);
     }

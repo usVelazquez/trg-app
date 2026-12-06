@@ -38,7 +38,7 @@ class User extends Authenticatable
         ];
     }
 
-    public function account(): HasMany {
+    public function accounts(): HasMany {
         return $this->hasMany(Account::class);
     }
     public function categories(): HasMany {

@@ -17,7 +17,7 @@ class Account extends Model
         return['is_active' => 'boolean'];
     }
 
-    public function users(): BelongsTo {
+    public function user(): BelongsTo {
         return $this->belongsTo(User::class);
     }
     public function transactions(): HasMany {
