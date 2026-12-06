@@ -16,7 +16,7 @@ return new class extends Migration
             $table->boolean('is_expense')->default(true);
             $table->decimal('amount', 12, 2);
             $table->string('concept', 140);
-            $table->dateTime('occurred_at');
+            $table->dateTime('occurred_at')->useCurrent();
             $table->timestamps();
 
             // Llaves foraneas
