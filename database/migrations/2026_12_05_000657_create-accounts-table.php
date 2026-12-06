@@ -15,7 +15,6 @@ return new class extends Migration
             $table->id();
             $table->string('name', 75);
             $table->boolean('is_active')->default(true);
-            $table->string('payment_method_name', 75);
             $table->timestamps();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete; // Llave foranea
         });
