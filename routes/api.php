@@ -1,0 +1,26 @@
+<?php
+
+use App\Http\Controllers\Api\V1\AccountController;
+use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\CategoryController;
+use App\Http\Controllers\Api\V1\SummaryController;
+use App\Http\Controllers\Api\V1\TransactionController;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->group(function() {
+    // Public Routes
+    Route::post('/register', [AuthController::class, 'register']);
+    Route::post('/login', [AuthController::class, 'login']);
+
+    // Sanctum-protected routes
+    Route::middleware('auth:sanctum')->group(function() {
+        Route::get('/summary', SummaryController::class);
+        Route::get('/me', fn (Request $request) => $request->user());
+        Route::post('/logout', [AuthController::class, 'logout']);
+
+        Route::apiResource('accounts', AccountController::class)->except(['show']);
+        Route::apiResource('categories', CategoryController::class)->except(['show']);
+        Route::apiResource('transactions', TransactionController::class)->only(['index', 'store', 'destroy']);
+    });
+});
