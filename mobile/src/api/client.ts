@@ -14,6 +14,11 @@ export class ApiError extends Error {
     }
 }
 
+let onUnauthorizedCallBack: (() => void) | null = null;
+export function setUnauthorizedHandler(handler: () => void) {
+    onUnauthorizedCallBack = handler;
+}
+
 export async function apiRequest<T>(
     endpoint: string,
     options: RequestInit = {}
@@ -38,6 +43,10 @@ export async function apiRequest<T>(
     const data = await response.json().catch(() => null);
 
     if(!response.ok) {
+        if(response.status === 401) {
+            await SecureStore.deleteItemAsync(TOKEN_KEY);
+            onUnauthorizedCallBack?.();
+        }
         const firstValidationError = data?.errors
         ? Object.values(data.errors).flat()[0]
         : null;

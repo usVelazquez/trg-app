@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import { apiRequest, TOKEN_KEY } from '../api/client';import { AuthResponse, User } from '../types/trg';
+import { apiRequest, setUnauthorizedHandler, TOKEN_KEY } from '../api/client';import { AuthResponse, User } from '../types/trg';
 
 interface AuthContextData {
     user: User | null;
@@ -14,7 +14,7 @@ const AuthContext = createContext<AuthContextData>({} as AuthContextData);
 
 export function AuthProvider({ children }: { children: React.ReactNode}) {
     const [user, setUser] = useState<User | null>(null);
-    const [isLogin, setIsLogin] = useState(true);
+    const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
         restoreSession();
@@ -31,7 +31,7 @@ export function AuthProvider({ children }: { children: React.ReactNode}) {
             await SecureStore.deleteItemAsync(TOKEN_KEY);
             setUser(null);
         } finally {
-            setIsLogin(false);
+            setIsLoading(false);
         }
     }
 
@@ -50,7 +50,7 @@ export function AuthProvider({ children }: { children: React.ReactNode}) {
     }
 
     async function register(name: string, email: string, password: string) {
-        const res = await apiRequest<AuthResponse>('register', {
+        const res = await apiRequest<AuthResponse>('/register', {
             method: 'POST',
             body: JSON.stringify({
                 name,
@@ -64,9 +64,16 @@ export function AuthProvider({ children }: { children: React.ReactNode}) {
         setUser(res.user);
     }
 
+    useEffect(() => {
+        setUnauthorizedHandler(() => setUser(null));
+        restoreSession();
+    }, []);
+
     async function logout() {
         try {
             await apiRequest('/logout', { method: 'POST'});
+        } catch {
+            // Si el token ya había expirado (401), ignoramos el error del servidor
         } finally {
             await SecureStore.deleteItemAsync(TOKEN_KEY);
             setUser(null);
