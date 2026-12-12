@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\Account;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -11,6 +12,38 @@ use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    public function index(Request $request): JsonResponse {
+        return response()->json([
+            'data' => $request->user()->accounts()->orderBy('name')->get(),
+        ]);
+    }
+
+    public function store(Request $request): JsonResponse {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $account = $request->user()->accounts->create([
+            'name' => $validated['name'],
+            'is_active' => $validated['is_active'] ?? true,
+        ]);
+
+        return response()->json(['data' => $account], 201);
+    }
+
+    public function update(Request $request, Account $account): JsonResponse {
+        abort_if($account->user_id !== $request->user()->id, 403, 'No autorizado');
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'string', 'max:100'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $account->update($validated);
+        return response()->json(['data' => $account]);
+    }
+
     // Register new user
     public function register(Request $request): JsonResponse {
         $data = $request->validate([
@@ -73,5 +106,12 @@ class AuthController extends Controller
         $request->user()->currentAccessToken()->delete();
 
         return response()->json(['messge' => 'Sesión cerrada']);
+    }
+
+    public function destroy(Request $request, Account $account): JsonResponse {
+        abort_if($account->user_id !== $request->user()->id, 403, 'No autorizado');
+        $account->delete();
+
+        return response()->json(['message' => 'Cuenta eliminada']);
     }
 }
