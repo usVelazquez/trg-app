@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use App\Http\Requests\StoreTransactionRequest;
 use App\Models\Transaction;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Validation\Rule;
 
 class TransactionController extends Controller
 {
@@ -28,6 +29,34 @@ class TransactionController extends Controller
             'message' => 'Movimiento registrado',
             'date' => $transaction,
         ], 201);
+    }
+
+    // Update transactions and manage account categories
+    public function update(Request $request, Transaction $transaction): JsonResponse {
+        abort_if($transaction->user_id !== $request->user()->id, 403, 'No autorizado');
+
+        $validated = $request->validate([
+            'account_id' => [
+                'sometimes',
+                'interger',
+                Rule::exists('accounts', 'id')->where('user_id', $request->user()->id),
+            ],
+            'category_id' => [
+                'sometimes',
+                'integer',
+                Rule::exists('categories', 'id')->where('user_id', $request->user()->id),
+            ],
+            'is_expense' => ['sometimes', 'boolean'],
+            'amount' => ['sometimes', 'numeric', 'min:0.01'],
+            'concept' => ['sometimes', 'string', 'max:255'],
+            'occurred_at' => ['sometimes', 'date'],
+        ]);
+        $transaction->update($validated);
+
+        return response()->json([
+            'message' => 'Movimiento actualizado',
+            'data' => $transaction->fresh(['account:id.name', 'categry:id,name,is_expense']),
+        ]);
     }
 
     public function destroy(Request $request, Transaction $transaction): JsonResponse {
