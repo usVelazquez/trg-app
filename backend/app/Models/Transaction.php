@@ -15,7 +15,9 @@ class Transaction extends Model
 
     protected static function booted(): void {
         static::creating(function (Transaction $transaction) {
-            $transaction->occurred_at ??= now();
+            if(empty($transaction->occurred_at)) {
+                $transaction->occurred_at = now();
+            }
         });
     }
 

@@ -19,24 +19,24 @@ class SummaryController extends Controller
             'month' => ['nullable', 'integer', 'min:1', 'max:12'],
         ]);
 
-        $year = (int) ($validate['year'] ?? now()->year);
+        $year = (int) ($validated['year'] ?? now()->year);
         $month = (int) ($validated['month'] ?? now()->month);
 
         $start = Carbon::create($year, $month, 1)->startOfMonth();
         $end = $start->copy()->endOfMonth();
 
-        // 1. Total de ingresos y gastos en una sola consulta SQL
+        // Una sola consulta SQL sin mutar el Query Builder
         $totals = $request->user()
             ->transactions()
             ->whereBetween('occurred_at', [$start, $end])
             ->selectRaw('
-            COALESCE(SUM(CASE WHEN is_expense = 0 THEN amount ELSE 0 END), 0) AS INCOME,
-            COALESCE(SUM(CASE WHEN is_expense = 1 THEN amount ELSE 0 END), 0) as expenses
+                COALESCE(SUM(CASE WHEN is_expense = 0 THEN amount ELSE 0 END), 0) as income,
+                COALESCE(SUM(CASE WHEN is_expense = 1 THEN amount ELSE 0 END), 0) as expenses
             ')
             ->first();
 
-        $income = (float) $totals->income;
-        $expenses = (float) $totals->expenses;
+        $income = (float) ($totals->income ?? 0);
+        $expenses = (float) ($totals->expenses ?? 0);
         $balance = round($income - $expenses, 2);
 
         // 2. Desglose agrupado por categoría
@@ -50,7 +50,8 @@ class SummaryController extends Controller
                 categories.name as category_name,
                 transactions.is_expense,
                 COUNT(transactions.id) as transactions_count,
-                SUM(transactions.amount) as total')
+                SUM(transactions.amount) as total
+            ')
             ->orderByDesc('total')
             ->get()
             ->map(fn ($row) => [
@@ -65,13 +66,13 @@ class SummaryController extends Controller
             'period' => [
                 'year' => $year,
                 'month' => $month,
-                'from' => $start->toDateTimeLocalString(),
+                'from' => $start->toDateTimeString(),
                 'to' => $end->toDateTimeString(),
             ],
             'totals' => [
                 'income' => $income,
-                'expense' => $expenses,
-                'balance' => $balance
+                'expenses' => $expenses,
+                'balance' => $balance,
             ],
             'by_category' => $byCategory,
         ]);
