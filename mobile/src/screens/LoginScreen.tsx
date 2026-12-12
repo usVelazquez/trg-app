@@ -426,7 +426,7 @@ export default function SignInScreen({ data = SAMPLE, on = {}, chrome = {} }: Pr
         <View style={styles.spacer} />
 
         <Animated.View entering={enter(7)} style={styles.footer}>
-          <Text style={[styles.footerText, { color: c.muted }]}>Eres nuevo aqui?</Text>
+          <Text style={[styles.footerText, { color: c.muted }]}>¿Eres nuevo aqui?</Text>
           <Pressable role="link" aria-label="Create an account" onPress={() => on.signUp?.()} testID="signUp">
             <Text style={[styles.footerLink, { color: c.fg }]}>Crea una cuenta</Text>
           </Pressable>
@@ -438,18 +438,17 @@ export default function SignInScreen({ data = SAMPLE, on = {}, chrome = {} }: Pr
 
 // ─── Connected TRG Wrapper ──────────────────────────────────────────────────
 
-export function LoginScreen() {
-  const { login } = useAuth();
+export function LoginScreen({onNavigateToRegister}: {onNavigateToRegister?: () => void}) {
+  const {login} = useAuth();
 
-  return (
+  return(
     <SignInScreen
-      on={{
-        signIn: ({ email, password }) => login(email, password),
-        forgotPassword: () =>
-          Alert.alert('Recuperar contraseña', 'Aún no hemos configurado el envío de correos en entorno local.'),
-        signUp: () =>
-          Alert.alert('Crear cuenta', '¿Quieres que construyamos la pantalla de registro con este mismo diseño?'),
-      }}
+    on={{
+      signIn: ({email, password}) => login(email, password),
+      forgotPassword: () =>
+        Alert.alert('Recuperar contraseña', 'Aun no hemos configurado el envío de correos en entorno local.'),
+      signUp: onNavigateToRegister,
+    }}
     />
   );
 }
