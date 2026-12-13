@@ -1,13 +1,19 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { BottomNav, type AppTab } from './src/components/BottomNav';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { CatalogScreen } from './src/screens/CatalogScreen';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
+import { RegisterScreen } from './src/screens/RegisterScreen';
+import { SavingGoalsScreen } from './src/screens/SavingGoalsScreen';
 
 function RootNavigator() {
   const { user, isLoading } = useAuth();
+  const [authScreen, setAuthScreen] = useState<'login' | 'register'>('login');
+  const [appScreen, setAppScreen] = useState<AppTab>('dashboard');
 
   if (isLoading) {
     return (
@@ -17,7 +23,32 @@ function RootNavigator() {
     );
   }
 
-  return user ? <DashboardScreen /> : <LoginScreen />;
+  if (user) {
+    return (
+      <View style={styles.appShell}>
+        {appScreen === 'dashboard' && (
+          <DashboardScreen
+            onOpenCatalog={() => setAppScreen('catalog')}
+            onOpenGoals={() => setAppScreen('goals')}
+          />
+        )}
+        {appScreen === 'goals' && (
+          <SavingGoalsScreen onBack={() => setAppScreen('dashboard')} />
+        )}
+        {appScreen === 'catalog' && (
+          <CatalogScreen onBack={() => setAppScreen('dashboard')} />
+        )}
+
+        <BottomNav active={appScreen} onChange={setAppScreen} />
+      </View>
+    );
+  }
+
+  return authScreen === 'login' ? (
+    <LoginScreen onNavigateToRegister={() => setAuthScreen('register')} />
+  ) : (
+    <RegisterScreen onBackToLogin={() => setAuthScreen('login')} />
+  );
 }
 
 export default function App() {
@@ -37,5 +68,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#000000',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  appShell: {
+    flex: 1,
   },
 });

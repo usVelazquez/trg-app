@@ -52,11 +52,11 @@ const ON_ACCENT = '#0A0A0A';
 const TAP_SPRING = { damping: 18, stiffness: 260, mass: 0.7 };
 
 const BAR_SWATCHES = [
-  '#F5D0FE', // Rosa suave
-  '#DCFCE7', // Menta suave
-  '#FEF08A', // Amarillo cálido
-  '#FDE68A', // Ámbar claro
-  '#E0E7FF', // Lavanda suave
+  '#F5D0FE',
+  '#DCFCE7',
+  '#FEF08A',
+  '#FDE68A',
+  '#E0E7FF',
 ];
 
 const MONTHS_SHORT = [
@@ -75,7 +75,6 @@ function usePalette() {
     card: dark ? '#141416' : '#FFFFFF',
     heroCard: '#121214',
     border: dark ? '#26262A' : '#E4E4E7',
-    // Degradado luminoso superior armonizado con el acento ámbar de TRG
     heroGradient: dark
       ? (['#F3E5B5', '#E7D4B5', '#D8C7C4'] as const)
       : (['#FEF3C7', '#FDE68A', '#F59E0B'] as const),
@@ -163,7 +162,7 @@ function ChartColumn({
   const height = useSharedValue(0);
 
   useEffect(() => {
-    const target = percentage > 0 ? Math.max(10, Math.round(ratio * 84)) : 4;
+    const target = percentage > 0 ? Math.max(12, Math.round(ratio * 84)) : 4;
     height.value = withTiming(target, {
       duration: 550,
       easing: Easing.out(Easing.cubic),
@@ -192,7 +191,13 @@ function ChartColumn({
 
 // ─── Main Screen ────────────────────────────────────────────────────────────
 
-export function DashboardScreen() {
+export function DashboardScreen({
+  onOpenCatalog,
+  onOpenGoals,
+}: {
+  onOpenCatalog?: () => void;
+  onOpenGoals?: () => void;
+}) {
   const c = usePalette();
   const insets = useSafeAreaInsets();
   const { user, logout } = useAuth();
@@ -215,8 +220,9 @@ export function DashboardScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Quick Add Transaction Modal state
+  // Quick Add / Edit Transaction Modal state
   const [modalVisible, setModalVisible] = useState(false);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [isExpense, setIsExpense] = useState(true);
   const [amount, setAmount] = useState('');
   const [concept, setConcept] = useState('');
@@ -233,12 +239,8 @@ export function DashboardScreen() {
         apiRequest<Category[] | { data: Category[] }>('/categories').catch(() => []),
       ]);
 
-      const income = Number(summary?.totals?.income ?? 0);
-      const expesnes = Number(summary?.totals.expense ?? (summary?.totals as any)?.expense ?? 0);
-      const balance = Number(summary?.totals.balance ?? income - expesnes);
-
       setSummary(summaryRes);
-      setTransactions(txRes.data);
+      setTransactions(Array.isArray(txRes) ? txRes : txRes.data ?? []);
 
       const loadedAccounts = unwrapList(accRes);
       const loadedCategories = unwrapList(catRes);
@@ -281,6 +283,7 @@ export function DashboardScreen() {
   }
 
   function openQuickModal(expense: boolean) {
+    setEditingTx(null);
     setIsExpense(expense);
     setAmount('');
     setConcept('');
@@ -291,6 +294,16 @@ export function DashboardScreen() {
     if (!selectedAccountId && accounts[0]) {
       setSelectedAccountId(accounts[0].id);
     }
+    setModalVisible(true);
+  }
+
+  function openEditModal(tx: Transaction) {
+    setEditingTx(tx);
+    setIsExpense(Boolean(tx.is_expense));
+    setAmount(String(tx.amount));
+    setConcept(tx.concept);
+    setSelectedAccountId(tx.account_id);
+    setSelectedCategoryId(tx.category_id);
     setModalVisible(true);
   }
 
@@ -311,18 +324,21 @@ export function DashboardScreen() {
 
     setSaving(true);
     try {
-      await apiRequest('/transactions', {
-        method: 'POST',
+      const endpoint = editingTx ? `/transactions/${editingTx.id}` : '/transactions';
+      const method = editingTx ? 'PATCH' : 'POST';
+
+      await apiRequest(endpoint, {
+        method,
         body: JSON.stringify({
           account_id: selectedAccountId,
           category_id: selectedCategoryId,
           is_expense: isExpense,
           amount: numericAmount,
           concept: concept.trim(),
-          occurred_at: new Date().toISOString(),
         }),
       });
       setModalVisible(false);
+      setEditingTx(null);
       loadDashboard();
     } catch (error: any) {
       Alert.alert('Error al guardar', error.message || 'No se pudo registrar el movimiento');
@@ -358,6 +374,8 @@ export function DashboardScreen() {
       user?.name ?? 'Cuenta TRG',
       user?.email ?? '',
       [
+        { text: 'Mis metas de ahorro', onPress: onOpenGoals },
+        { text: 'Cuentas y categorías', onPress: onOpenCatalog },
         {
           text: 'Mes actual',
           onPress: () => {
@@ -373,23 +391,42 @@ export function DashboardScreen() {
     );
   }
 
-  const income = summary?.totals.income ?? 0;
-  const expenses = summary?.totals.expenses ?? 0;
-  const balance = summary?.totals.balance ?? 0;
+  // Totales del mes (soporta "expenses" y "expense")
+  const income = Number(summary?.totals?.income ?? 0);
+  const expenses = Number(
+    summary?.totals?.expenses ?? (summary?.totals as any)?.expense ?? 0
+  );
+  const balance = Number(summary?.totals?.balance ?? income - expenses);
 
-  // Agrupa en máximo 5 barras verticales para mantener la proporción del gráfico
+  // Barras verticales del informe financiero calculadas desde by_category
   const chartItems = useMemo(() => {
-    const rawExpenses = (summary?.by_category ?? []).filter((item) => item.is_expense);
+    const rawExpenses = (summary?.by_category ?? []).filter(
+      (item) => Boolean(item.is_expense) && Number(item.total) > 0
+    );
     if (rawExpenses.length === 0) return [];
+
+    const totalExpensesSum = rawExpenses.reduce(
+      (acc, item) => acc + Number(item.total),
+      0
+    );
 
     let grouped: CategorySummary[] = [];
     if (rawExpenses.length <= 5) {
-      grouped = rawExpenses;
+      grouped = rawExpenses.map((item) => ({
+        ...item,
+        total: Number(item.total),
+      }));
     } else {
-      const topFour = rawExpenses.slice(0, 4);
+      const topFour = rawExpenses.slice(0, 4).map((item) => ({
+        ...item,
+        total: Number(item.total),
+      }));
       const rest = rawExpenses.slice(4);
-      const othersTotal = rest.reduce((acc, item) => acc + item.total, 0);
-      const othersCount = rest.reduce((acc, item) => acc + item.transactions_count, 0);
+      const othersTotal = rest.reduce((acc, item) => acc + Number(item.total), 0);
+      const othersCount = rest.reduce(
+        (acc, item) => acc + Number(item.transactions_count),
+        0
+      );
       grouped = [
         ...topFour,
         {
@@ -406,21 +443,24 @@ export function DashboardScreen() {
 
     return grouped.map((item, idx) => ({
       ...item,
-      percentage: expenses > 0 ? Math.round((item.total / expenses) * 100) : 0,
+      percentage:
+        totalExpensesSum > 0
+          ? Math.round((item.total / totalExpensesSum) * 100)
+          : 0,
       ratio: item.total / maxTotal,
       color: BAR_SWATCHES[idx % BAR_SWATCHES.length],
     }));
-  }, [summary, expenses]);
+  }, [summary]);
 
   const filteredTransactions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return transactions;
+    if (!q) return transactions.slice(0,5);
     return transactions.filter(
       (tx) =>
         tx.concept.toLowerCase().includes(q) ||
         (tx.category?.name ?? '').toLowerCase().includes(q) ||
         (tx.account?.name ?? '').toLowerCase().includes(q)
-    );
+    ).slice(0,5);
   }, [transactions, searchQuery]);
 
   const modalCategories = useMemo(() => {
@@ -457,7 +497,6 @@ export function DashboardScreen() {
           end={{ x: 1, y: 1 }}
           style={[styles.heroContainer, { paddingTop: insets.top + 10 }]}
         >
-          {/* Barra superior: Menú izquierda, Avatar derecha */}
           <Animated.View entering={FadeInDown.duration(380)} style={styles.topBar}>
             <Tap onPress={openMenu} to={0.9}>
               <View style={styles.circleBtn}>
@@ -472,7 +511,6 @@ export function DashboardScreen() {
             </Tap>
           </Animated.View>
 
-          {/* Saludo + Botón pill de búsqueda */}
           <Animated.View
             entering={FadeInDown.delay(60).duration(420)}
             style={styles.greetingRow}
@@ -482,7 +520,6 @@ export function DashboardScreen() {
               <Text style={styles.greetingBold}>{firstName}!</Text>
             </View>
 
-            {/**  Pendding
             <Tap
               onPress={() => {
                 setSearchOpen((prev) => !prev);
@@ -494,10 +531,8 @@ export function DashboardScreen() {
                 <Search size={18} color="#FAFAFA" strokeWidth={2.2} />
               </View>
             </Tap>
-            */}
           </Animated.View>
 
-          {/* Tarjeta oscura de Saldo disponible */}
           <Animated.View
             entering={FadeInDown.delay(120).duration(450)}
             style={[styles.balanceCard, { backgroundColor: c.heroCard }]}
@@ -509,7 +544,6 @@ export function DashboardScreen() {
 
         {/* ─── 2. Cuerpo principal ─── */}
         <View style={styles.body}>
-          {/* Resumen Ingresos / Gastos recientes */}
           <Animated.View
             entering={FadeInDown.delay(170).duration(420)}
             style={styles.summaryRows}
@@ -538,10 +572,7 @@ export function DashboardScreen() {
             entering={FadeInDown.delay(220).duration(420)}
             style={styles.actionsRow}
           >
-            <Tap
-              style={styles.actionFlex}
-              onPress={() => openQuickModal(true)}
-            >
+            <Tap style={styles.actionFlex} onPress={() => openQuickModal(true)}>
               <View
                 style={[
                   styles.actionCard,
@@ -562,10 +593,7 @@ export function DashboardScreen() {
               </View>
             </Tap>
 
-            <Tap
-              style={styles.actionFlex}
-              onPress={() => openQuickModal(false)}
-            >
+            <Tap style={styles.actionFlex} onPress={() => openQuickModal(false)}>
               <View
                 style={[
                   styles.actionCard,
@@ -613,7 +641,7 @@ export function DashboardScreen() {
             </Tap>
           </Animated.View>
 
-          {/* ─── 3. Informe financiero (Barras verticales + Leyenda) ─── */}
+          {/* ─── 3. Informe financiero ─── */}
           <Animated.View
             entering={FadeInDown.delay(270).duration(420)}
             style={styles.reportSection}
@@ -623,7 +651,6 @@ export function DashboardScreen() {
                 Informe financiero
               </Text>
 
-              {/* Selector compacto de mes */}
               <View
                 style={[
                   styles.monthPill,
@@ -766,6 +793,7 @@ export function DashboardScreen() {
                 {filteredTransactions.map((tx, idx) => (
                   <Pressable
                     key={tx.id}
+                    onPress={() => openEditModal(tx)}
                     onLongPress={() => confirmDelete(tx)}
                     style={[
                       styles.txRow,
@@ -802,7 +830,7 @@ export function DashboardScreen() {
         </View>
       </ScrollView>
 
-      {/* ─── Modal rápido para Agregar Gasto / Ingreso ─── */}
+      {/* ─── Modal rápido para Agregar / Editar Movimiento ─── */}
       <Modal
         visible={modalVisible}
         animationType="slide"
@@ -815,7 +843,11 @@ export function DashboardScreen() {
         >
           <View style={styles.modalHeader}>
             <Text style={[styles.modalTitle, { color: c.fg }]}>
-              {isExpense ? 'Nuevo gasto' : 'Nuevo ingreso'}
+              {editingTx
+                ? 'Editar movimiento'
+                : isExpense
+                ? 'Nuevo gasto'
+                : 'Nuevo ingreso'}
             </Text>
             <Pressable
               onPress={() => setModalVisible(false)}
@@ -832,7 +864,6 @@ export function DashboardScreen() {
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.modalBody}
           >
-            {/* Selector Gasto / Ingreso */}
             <View
               style={[
                 styles.segmentSwitch,
@@ -985,6 +1016,20 @@ export function DashboardScreen() {
                 <Text style={styles.saveBtnText}>Guardar movimiento</Text>
               )}
             </Pressable>
+
+            {editingTx && (
+              <Pressable
+                onPress={() => {
+                  setModalVisible(false);
+                  confirmDelete(editingTx);
+                }}
+                style={{ paddingVertical: 12, alignItems: 'center' }}
+              >
+                <Text style={{ color: '#EF4444', fontWeight: '600', fontSize: 15 }}>
+                  Eliminar movimiento
+                </Text>
+              </Pressable>
+            )}
           </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
@@ -996,8 +1041,6 @@ export function DashboardScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-
-  // Hero curvo superior
   heroContainer: {
     paddingHorizontal: 20,
     paddingBottom: 20,
@@ -1081,8 +1124,6 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     marginTop: 18,
   },
-
-  // Cuerpo
   body: {
     paddingHorizontal: 20,
     paddingTop: 24,
@@ -1105,8 +1146,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
   },
-
-  // 3 Acciones rápidas
   actionsRow: {
     flexDirection: 'row',
     gap: 10,
@@ -1133,8 +1172,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginTop: 1,
   },
-
-  // Informe financiero
   reportSection: {
     gap: 16,
   },
@@ -1209,8 +1246,6 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     maxWidth: 96,
   },
-
-  // Transacciones recientes
   txSection: {
     gap: 14,
     marginTop: 4,
@@ -1268,8 +1303,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
   },
-
-  // Modal rápido
   modalContainer: {
     flex: 1,
     paddingTop: 20,
