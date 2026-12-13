@@ -19,7 +19,6 @@ class SavingGoal extends Model
         'deadline',
     ];
 
-    #[Override]
     protected function casts(): array {
         return [
             'target_amount' => 'decimal:2',
