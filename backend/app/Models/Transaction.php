@@ -7,10 +7,23 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Transaction extends Model
 {
-    protected $fillable = ['user_id', 'account_id', 'category_id', 'is_expense', 'amount', 'concept', 'occurred_at'];
+    protected $fillable = [
+        'user_id',
+        'account_id',
+        'category_id',
+        'is_expense',
+        'is_transfer',
+        'transfer_group_id',
+        'amount',
+        'concept',
+        'occurred_at'];
 
     protected function casts(): array {
-        return ['is_expensive' => 'boolean', 'amount' => 'decimal:2', 'occurred_at' => 'datetime'];
+        return [
+            'is_expensive' => 'boolean',
+            'is_transfer' => 'boolean',
+            'amount' => 'decimal:2',
+            'occurred_at' => 'datetime'];
     }
 
     protected static function booted(): void {
