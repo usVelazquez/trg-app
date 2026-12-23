@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -6,6 +6,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -39,8 +40,19 @@ function usePalette() {
     muted: dark ? '#8E8E93' : '#71717A',
     faint: dark ? '#5A5A60' : '#A1A1AA',
     card: dark ? '#141416' : '#FFFFFF',
+    badgeBg: dark ? '#26262A' : '#F4F4F5',
     border: dark ? '#26262A' : '#E4E4E7',
   };
+}
+
+function formatMoney(value: number | string | undefined): string {
+  const num = typeof value === 'string' ? parseFloat(value) : Number(value ?? 0);
+  const safe = Number.isNaN(num) ? 0 : num;
+  const formatted = new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(safe));
+  return `${safe < 0 ? '-' : ''}$ ${formatted}`;
 }
 
 function unwrapList<T>(payload: T[] | { data?: T[] } | null | undefined): T[] {
@@ -57,6 +69,7 @@ export function CatalogScreen({ onBack }: { onBack: () => void }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Modal state
   const [modalVisible, setModalVisible] = useState(false);
@@ -78,12 +91,19 @@ export function CatalogScreen({ onBack }: { onBack: () => void }) {
       Alert.alert('Error', error.message || 'No se pudieron cargar los catálogos');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
     loadCatalogs();
   }, [loadCatalogs]);
+
+  const totalActiveBalance = useMemo(() => {
+    return accounts
+      .filter((acc) => Boolean(acc.is_active))
+      .reduce((sum, acc) => sum + Number(acc.balance ?? 0), 0);
+  }, [accounts]);
 
   function openCreateModal() {
     setEditingId(null);
@@ -210,49 +230,111 @@ export function CatalogScreen({ onBack }: { onBack: () => void }) {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 32 }]}
+        contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 96 }]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              loadCatalogs();
+            }}
+            tintColor={ACCENT}
+          />
+        }
       >
-        {loading ? (
+        {loading && !refreshing ? (
           <ActivityIndicator size="large" color={ACCENT} style={{ marginTop: 40 }} />
         ) : tab === 'accounts' ? (
-          accounts.length === 0 ? (
-            <Text style={[styles.emptyText, { color: c.muted }]}>
-              No tienes cuentas registradas. Toca + arriba para crear una.
-            </Text>
-          ) : (
-            accounts.map((acc, idx) => (
-              <Animated.View
-                key={acc.id}
-                entering={FadeInDown.delay(idx * 40).duration(300)}
-                style={[styles.itemCard, { backgroundColor: c.card, borderColor: c.border }]}
+          <>
+            {/* Resumen de saldo total */}
+            <Animated.View
+              entering={FadeInDown.duration(300)}
+              style={[styles.totalCard, { backgroundColor: c.card, borderColor: c.border }]}
+            >
+              <Text style={[styles.totalLabel, { color: c.muted }]}>
+                Saldo en cuentas activas
+              </Text>
+              <Text
+                style={[
+                  styles.totalAmount,
+                  { color: totalActiveBalance < 0 ? '#EF4444' : c.fg },
+                ]}
               >
-                <View style={styles.itemLeft}>
-                  <View style={[styles.badgeIcon, { backgroundColor: '#26262A' }]}>
-                    <Wallet size={17} color={ACCENT} />
-                  </View>
-                  <View>
-                    <Text style={[styles.itemTitle, { color: c.fg }]}>{acc.name}</Text>
-                    <Text style={[styles.itemSub, { color: acc.is_active ? '#22C55E' : c.muted }]}>
-                      {acc.is_active ? 'Activa' : 'Inactiva'}
-                    </Text>
-                  </View>
-                </View>
+                {formatMoney(totalActiveBalance)}
+              </Text>
+            </Animated.View>
 
-                <View style={styles.itemActions}>
-                  <Pressable onPress={() => openEditAccount(acc)} hitSlop={8} style={styles.miniAction}>
-                    <Pencil size={16} color={c.muted} />
-                  </Pressable>
-                  <Pressable
-                    onPress={() => confirmDelete(acc.id, acc.name, 'accounts')}
-                    hitSlop={8}
-                    style={styles.miniAction}
+            {accounts.length === 0 ? (
+              <Text style={[styles.emptyText, { color: c.muted }]}>
+                No tienes cuentas registradas. Toca + arriba para crear una.
+              </Text>
+            ) : (
+              accounts.map((acc, idx) => {
+                const numericBalance = Number(acc.balance ?? 0);
+                return (
+                  <Animated.View
+                    key={acc.id}
+                    entering={FadeInDown.delay(idx * 40).duration(300)}
+                    style={[styles.itemCard, { backgroundColor: c.card, borderColor: c.border }]}
                   >
-                    <Trash2 size={16} color="#EF4444" />
-                  </Pressable>
-                </View>
-              </Animated.View>
-            ))
-          )
+                    <View style={styles.itemLeft}>
+                      <View style={[styles.badgeIcon, { backgroundColor: c.badgeBg }]}>
+                        <Wallet size={17} color={ACCENT} />
+                      </View>
+                      <View style={{ flexShrink: 1 }}>
+                        <Text numberOfLines={1} style={[styles.itemTitle, { color: c.fg }]}>
+                          {acc.name}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.itemSub,
+                            { color: acc.is_active ? '#22C55E' : c.muted },
+                          ]}
+                        >
+                          {acc.is_active ? 'Activa' : 'Inactiva'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.accountRight}>
+                      <Text
+                        style={[
+                          styles.accountBalance,
+                          {
+                            color:
+                              numericBalance < 0
+                                ? '#EF4444'
+                                : numericBalance > 0
+                                ? '#22C55E'
+                                : c.fg,
+                          },
+                        ]}
+                      >
+                        {formatMoney(numericBalance)}
+                      </Text>
+
+                      <View style={styles.itemActions}>
+                        <Pressable
+                          onPress={() => openEditAccount(acc)}
+                          hitSlop={8}
+                          style={styles.miniAction}
+                        >
+                          <Pencil size={15} color={c.muted} />
+                        </Pressable>
+                        <Pressable
+                          onPress={() => confirmDelete(acc.id, acc.name, 'accounts')}
+                          hitSlop={8}
+                          style={styles.miniAction}
+                        >
+                          <Trash2 size={15} color="#EF4444" />
+                        </Pressable>
+                      </View>
+                    </View>
+                  </Animated.View>
+                );
+              })
+            )}
+          </>
         ) : categories.length === 0 ? (
           <Text style={[styles.emptyText, { color: c.muted }]}>
             No tienes categorías registradas. Toca + arriba para crear una.
@@ -265,7 +347,7 @@ export function CatalogScreen({ onBack }: { onBack: () => void }) {
               style={[styles.itemCard, { backgroundColor: c.card, borderColor: c.border }]}
             >
               <View style={styles.itemLeft}>
-                <View style={[styles.badgeIcon, { backgroundColor: '#26262A' }]}>
+                <View style={[styles.badgeIcon, { backgroundColor: c.badgeBg }]}>
                   <Tag size={17} color={cat.is_expense ? '#EF4444' : '#22C55E'} />
                 </View>
                 <View>
@@ -277,7 +359,11 @@ export function CatalogScreen({ onBack }: { onBack: () => void }) {
               </View>
 
               <View style={styles.itemActions}>
-                <Pressable onPress={() => openEditCategory(cat)} hitSlop={8} style={styles.miniAction}>
+                <Pressable
+                  onPress={() => openEditCategory(cat)}
+                  hitSlop={8}
+                  style={styles.miniAction}
+                >
                   <Pencil size={16} color={c.muted} />
                 </Pressable>
                 <Pressable
@@ -321,7 +407,11 @@ export function CatalogScreen({ onBack }: { onBack: () => void }) {
             <TextInput
               value={name}
               onChangeText={setName}
-              placeholder={tab === 'accounts' ? 'Ej. Efectivo, Débito, TDC...' : 'Ej. Comida, Gasolina, Freelance...'}
+              placeholder={
+                tab === 'accounts'
+                  ? 'Ej. Efectivo, Débito, TDC...'
+                  : 'Ej. Comida, Gasolina, Freelance...'
+              }
               placeholderTextColor={c.faint}
               selectionColor={ACCENT}
               autoFocus
@@ -433,6 +523,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     gap: 10,
   },
+  totalCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  totalLabel: {
+    fontSize: 13.5,
+    fontWeight: '500',
+  },
+  totalAmount: {
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
   emptyText: {
     textAlign: 'center',
     marginTop: 32,
@@ -445,8 +554,10 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 18,
     borderWidth: 1,
+    gap: 10,
   },
   itemLeft: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -466,13 +577,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
+  accountRight: {
+    alignItems: 'flex-end',
+    gap: 4,
+  },
+  accountBalance: {
+    fontSize: 15.5,
+    fontWeight: '700',
+  },
   itemActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
   },
   miniAction: {
-    padding: 6,
+    padding: 4,
   },
   modalContainer: {
     flex: 1,
