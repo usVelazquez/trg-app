@@ -12,13 +12,31 @@ use Illuminate\Validation\Rule;
 class TransactionController extends Controller
 {
     public function index(Request $request): JsonResponse {
+        $perPage = min(max($request->integer('per-page', 15), 1), 100);
+
         $transaction = $request->user()
         ->transactions()
         ->with(['account:id,name', 'category:id,name,is_expense'])
-        ->orderByDesc('occurred_at')
-        ->paginate(20);
+        ->latest('occurred_at')
+        ->latest('id');
 
-        return response()->json($transaction);
+        if($request->filled('type')) {
+            if($request->string('type')->toString() === 'expense') {
+                $transaction->where('is_expense', true);
+            } elseif($request->string('type')->toString() === 'income') {
+                $transaction->where('is_expense', false);
+            }
+        }
+
+        if($request->filled('search')) {
+            $term = '%' . trim($request->string('search')->toString()) . '%';
+            $transaction->where(function($q) use ($term) {
+                $q->where('concept', 'like', $term)
+                ->orderWhereHas('category', fn($c) => $c->where('name', 'like', $term))
+                ->orderWhereHas('account', fn($a) => $a->where('name', 'like', $term));
+            });
+        }
+        return response()->json($transaction->paginate($perPage));
     }
 
     public function store(StoreTransactionRequest $request): JsonResponse {
@@ -28,6 +46,7 @@ class TransactionController extends Controller
         return response()->json([
             'message' => 'Movimiento registrado',
             'date' => $transaction,
+            'occurred_at' => ['nullable', 'date'],
         ], 201);
     }
 
