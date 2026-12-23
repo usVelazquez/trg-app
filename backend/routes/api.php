@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AccountController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CategoryController;
+use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\SavingGoalController;
 use App\Http\Controllers\Api\V1\SummaryController;
 use App\Http\Controllers\Api\V1\TransactionController;
@@ -20,6 +21,8 @@ Route::prefix('v1')->group(function() {
         Route::get('/me', fn (Request $request) => $request->user());
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::post('/saving-goals/{savingGoal}/contribute', [SavingGoalController::class, 'contribute']);
+        Route::patch('/profile', [ProfileController::class, 'update']);
+        Route::delete('/profile', [ProfileController::class, 'destroy']);
 
         Route::apiResource('accounts', AccountController::class)->except(['show']);
         Route::apiResource('categories', CategoryController::class)->except(['show']);

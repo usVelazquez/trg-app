@@ -6,9 +6,9 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Home, Target, Wallet } from 'lucide-react-native';
+import { ArrowLeftRight, Home, Target, Wallet } from 'lucide-react-native';
 
-export type AppTab = 'dashboard' | 'goals' | 'catalog';
+export type AppTab = 'dashboard' | 'transactions' | 'goals' | 'catalog';
 
 const ACCENT = '#F59E0B';
 const ON_ACCENT = '#0A0A0A';
@@ -16,6 +16,7 @@ const SPRING = { damping: 18, stiffness: 260, mass: 0.7 };
 
 const TABS: { key: AppTab; label: string; Icon: typeof Home }[] = [
   { key: 'dashboard', label: 'Inicio', Icon: Home },
+  { key: 'transactions', label: 'Movimientos', Icon: ArrowLeftRight},
   { key: 'goals', label: 'Metas', Icon: Target },
   { key: 'catalog', label: 'Catálogos', Icon: Wallet },
 ];

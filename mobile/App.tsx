@@ -9,11 +9,13 @@ import { DashboardScreen } from './src/screens/DashboardScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
 import { SavingGoalsScreen } from './src/screens/SavingGoalsScreen';
+import { TransactionsScreen } from './src/screens/TransactionsScreen';
+import { ProfileScreen } from './src/screens/ProfileScreen';
 
 function RootNavigator() {
   const { user, isLoading } = useAuth();
   const [authScreen, setAuthScreen] = useState<'login' | 'register'>('login');
-  const [appScreen, setAppScreen] = useState<AppTab>('dashboard');
+  const [appScreen, setAppScreen] = useState<AppTab | 'profile'>('dashboard');
 
   if (isLoading) {
     return (
@@ -28,9 +30,14 @@ function RootNavigator() {
       <View style={styles.appShell}>
         {appScreen === 'dashboard' && (
           <DashboardScreen
+            onOpenTransactions={() => setAppScreen('transactions')}
             onOpenCatalog={() => setAppScreen('catalog')}
             onOpenGoals={() => setAppScreen('goals')}
+            onOpenProfile={() => setAppScreen('profile')}
           />
+        )}
+        {appScreen === 'transactions' && (
+          <TransactionsScreen onBack={() => setAppScreen('dashboard')} />
         )}
         {appScreen === 'goals' && (
           <SavingGoalsScreen onBack={() => setAppScreen('dashboard')} />
@@ -38,8 +45,13 @@ function RootNavigator() {
         {appScreen === 'catalog' && (
           <CatalogScreen onBack={() => setAppScreen('dashboard')} />
         )}
+        {appScreen === 'profile' && (
+        <ProfileScreen onBack={() => setAppScreen('dashboard')} />
+        )}
 
-        <BottomNav active={appScreen} onChange={setAppScreen} />
+        {appScreen !== 'profile' && (
+          <BottomNav active={appScreen} onChange={setAppScreen} />
+        )}
       </View>
     );
   }

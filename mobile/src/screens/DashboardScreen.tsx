@@ -192,11 +192,15 @@ function ChartColumn({
 // ─── Main Screen ────────────────────────────────────────────────────────────
 
 export function DashboardScreen({
+  onOpenTransactions,
   onOpenCatalog,
   onOpenGoals,
+  onOpenProfile,
 }: {
+  onOpenTransactions? : () => void;
   onOpenCatalog?: () => void;
   onOpenGoals?: () => void;
+  onOpenProfile?: () => void;
 }) {
   const c = usePalette();
   const insets = useSafeAreaInsets();
@@ -498,27 +502,18 @@ export function DashboardScreen({
           style={[styles.heroContainer, { paddingTop: insets.top + 10 }]}
         >
           <Animated.View entering={FadeInDown.duration(380)} style={styles.topBar}>
+            {/**
             <Tap onPress={openMenu} to={0.9}>
               <View style={styles.circleBtn}>
                 <Menu size={19} color="#FAFAFA" strokeWidth={2.2} />
               </View>
             </Tap>
-
-            <Tap onPress={openMenu} to={0.9}>
+            */}
+            <Tap onPress={onOpenProfile} to={0.9}>
               <View style={styles.avatarRing}>
                 <Text style={styles.avatarText}>{initials}</Text>
               </View>
             </Tap>
-          </Animated.View>
-
-          <Animated.View
-            entering={FadeInDown.delay(60).duration(420)}
-            style={styles.greetingRow}
-          >
-            <View>
-              <Text style={styles.greetingLight}>Bienvenido</Text>
-              <Text style={styles.greetingBold}>{firstName}!</Text>
-            </View>
 
             <Tap
               onPress={() => {
@@ -531,6 +526,16 @@ export function DashboardScreen({
                 <Search size={18} color="#FAFAFA" strokeWidth={2.2} />
               </View>
             </Tap>
+          </Animated.View>
+
+          <Animated.View
+            entering={FadeInDown.delay(60).duration(420)}
+            style={styles.greetingRow}
+          >
+            <View>
+              <Text style={styles.greetingLight}>Bienvenido</Text>
+              <Text style={styles.greetingBold}>{firstName}!</Text>
+            </View>
           </Animated.View>
 
           <Animated.View
@@ -617,7 +622,8 @@ export function DashboardScreen({
             <Tap
               style={styles.actionFlex}
               onPress={() =>
-                scrollRef.current?.scrollTo({ y: txSectionY, animated: true })
+                onOpenTransactions ? onOpenTransactions() : scrollRef.current?.scrollTo({y: txSectionY, animated: true})
+                //scrollRef.current?.scrollTo({ y: txSectionY, animated: true })
               }
             >
               <View
@@ -644,7 +650,7 @@ export function DashboardScreen({
           {/* ─── 3. Informe financiero ─── */}
           <Animated.View
             entering={FadeInDown.delay(270).duration(420)}
-            style={styles.reportSection}
+            style={[styles.reportSection, {backgroundColor: c.card, borderColor: c.border}]}
           >
             <View style={styles.reportHeader}>
               <Text style={[styles.sectionTitle, { color: c.fg }]}>
@@ -1164,16 +1170,19 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   actionSub: {
-    fontSize: 11.5,
+    fontSize: 10.8,
     fontWeight: '500',
   },
   actionTitle: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
     marginTop: 1,
   },
   reportSection: {
     gap: 16,
+    padding: 18,
+    borderRadius: 22,
+    borderWidth: 1,
   },
   reportHeader: {
     flexDirection: 'row',
@@ -1285,7 +1294,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#26262A',
+    borderBottomColor: '#e8e8e9',
   },
   txLeft: {
     flex: 1,

@@ -3,7 +3,7 @@
 export interface User {
     id: number;
     name: string;
-    emial: string;
+    email: string;
 }
 
 export interface AuthResponse {
@@ -14,7 +14,8 @@ export interface AuthResponse {
 export interface Account {
     id: number;
     name: string;
-    is_active: boolean;
+    is_active: boolean | number;
+    balance?: number | string;
 }
 
 export interface Category {
@@ -58,9 +59,17 @@ export interface SummaryResponse {
     by_category: CategorySummary[];
 }
 
-export interface PaginatedResponse {
-    data: [];
+export interface PaginatedResponse <T> {
+    data: T[];
     current_page: number;
     last_page: number;
     total: number;
+}
+
+export interface SavingGoal {
+    id: number;
+    name: string;
+    target_amount: string;
+    saved_amount: string;
+    deadline: string | null;
 }
