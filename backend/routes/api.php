@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\SavingGoalController;
 use App\Http\Controllers\Api\V1\SummaryController;
 use App\Http\Controllers\Api\V1\TransactionController;
+use App\Http\Controllers\Api\V1\TransferController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -23,6 +24,7 @@ Route::prefix('v1')->group(function() {
         Route::post('/saving-goals/{savingGoal}/contribute', [SavingGoalController::class, 'contribute']);
         Route::patch('/profile', [ProfileController::class, 'update']);
         Route::delete('/profile', [ProfileController::class, 'destroy']);
+        Route::post('/transfer', [TransferController::class, 'store']);
 
         Route::apiResource('accounts', AccountController::class)->except(['show']);
         Route::apiResource('categories', CategoryController::class)->except(['show']);
