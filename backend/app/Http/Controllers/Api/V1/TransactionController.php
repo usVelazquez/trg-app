@@ -81,8 +81,15 @@ class TransactionController extends Controller
     public function destroy(Request $request, Transaction $transaction): JsonResponse {
         abort_if($transaction->user_id !== $request->user()->id, 403, 'No autorizado');
 
-        $transaction->delete();
-
+        if($transaction->is_transfer && $transaction->transfer_group_id) {
+            $request->user()
+                ->transactions()
+                ->where('transfer_group_id', $transaction->transfer_group_id)
+                ->delete();
+        } else {
+            $transaction->delete();
+        }
+        
         return response()->json(['message' => 'Movimiento eliminado']);
     }
 }
