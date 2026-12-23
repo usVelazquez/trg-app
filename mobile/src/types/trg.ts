@@ -28,7 +28,9 @@ export interface Transaction {
     id: number;
     account_id: number;
     category_id: number;
-    is_expense: boolean;
+    is_expense: boolean | number;
+    is_transfer?: boolean | number;
+    transfer_group_id?: string | null;
     amount: string;
     concept: string;
     occurred_at: string;
