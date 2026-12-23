@@ -28,6 +28,7 @@ class SummaryController extends Controller
         // Una sola consulta SQL sin mutar el Query Builder
         $totals = $request->user()
             ->transactions()
+            ->where('is_transfer', false)
             ->whereBetween('occurred_at', [$start, $end])
             ->selectRaw('
                 COALESCE(SUM(CASE WHEN is_expense = 0 THEN amount ELSE 0 END), 0) as income,
@@ -43,6 +44,7 @@ class SummaryController extends Controller
         $byCategory = $request->user()
             ->transactions()
             ->join('categories', 'transactions.category_id', '=', 'categories.id')
+            ->where('transactions.is_transfer', false)
             ->whereBetween('transactions.occurred_at', [$start, $end])
             ->groupBy('transactions.category_id', 'categories.name', 'transactions.is_expense')
             ->selectRaw('
