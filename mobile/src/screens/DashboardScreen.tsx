@@ -25,10 +25,12 @@ import Animated, {
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  ArrowDown,
+  ArrowLeftRight,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Menu,
+  Clock,
   MinusCircle,
   PlusCircle,
   Search,
@@ -73,6 +75,7 @@ function usePalette() {
     muted: dark ? '#8E8E93' : '#71717A',
     faint: dark ? '#5A5A60' : '#A1A1AA',
     card: dark ? '#141416' : '#FFFFFF',
+    chipBg: dark ? '#1E1E22' : '#F4F4F5',
     heroCard: '#121214',
     border: dark ? '#26262A' : '#E4E4E7',
     heroGradient: dark
@@ -106,6 +109,51 @@ function formatDate(dateString: string): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+function toEditableDateTime(dateInput?: string | Date): string {
+  const date =
+    dateInput instanceof Date
+      ? dateInput
+      : dateInput
+      ? new Date(dateInput.includes('T') ? dateInput : dateInput.replace(' ', 'T'))
+      : new Date();
+
+  if (Number.isNaN(date.getTime())) return '';
+
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate()
+  )} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function parseEditableDateTime(value: string): string | null {
+  const trimmed = value.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(
+    trimmed
+  );
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6] ?? 0);
+
+  const parsed = new Date(year, month - 1, day, hour, minute, second);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day ||
+    hour > 23 ||
+    minute > 59
+  ) {
+    return null;
+  }
+
+  return parsed.toISOString();
 }
 
 function unwrapList<T>(payload: T[] | { data?: T[] } | null | undefined): T[] {
@@ -192,19 +240,21 @@ function ChartColumn({
 // ─── Main Screen ────────────────────────────────────────────────────────────
 
 export function DashboardScreen({
+  refreshTrigger = 0,
   onOpenTransactions,
   onOpenCatalog,
   onOpenGoals,
   onOpenProfile,
 }: {
-  onOpenTransactions? : () => void;
+  refreshTrigger?: number;
+  onOpenTransactions?: () => void;
   onOpenCatalog?: () => void;
   onOpenGoals?: () => void;
   onOpenProfile?: () => void;
 }) {
   const c = usePalette();
   const insets = useSafeAreaInsets();
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const scrollRef = useRef<ScrollView>(null);
   const [txSectionY, setTxSectionY] = useState(0);
 
@@ -230,15 +280,34 @@ export function DashboardScreen({
   const [isExpense, setIsExpense] = useState(true);
   const [amount, setAmount] = useState('');
   const [concept, setConcept] = useState('');
+  const [occurredAtInput, setOccurredAtInput] = useState('');
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Transfer Modal state
+  const [transferVisible, setTransferVisible] = useState(false);
+  const [fromAccountId, setFromAccountId] = useState<number | null>(null);
+  const [toAccountId, setToAccountId] = useState<number | null>(null);
+  const [transferAmount, setTransferAmount] = useState('');
+  const [transferConcept, setTransferConcept] = useState('');
+  const [transferring, setTransferring] = useState(false);
+
+  const activeAccounts = useMemo(
+    () => accounts.filter((acc) => Boolean(acc.is_active)),
+    [accounts]
+  );
+
+  // Saldo disponible REAL acumulado en cuentas activas
+  const availableBalance = useMemo(() => {
+    return activeAccounts.reduce((sum, acc) => sum + Number(acc.balance ?? 0), 0);
+  }, [activeAccounts]);
 
   const loadDashboard = useCallback(async () => {
     try {
       const [summaryRes, txRes, accRes, catRes] = await Promise.all([
         apiRequest<SummaryResponse>(`/summary?year=${year}&month=${month}`),
-        apiRequest<PaginatedResponse<Transaction>>('/transactions'),
+        apiRequest<PaginatedResponse<Transaction>>('/transactions?per_page=15'),
         apiRequest<Account[] | { data: Account[] }>('/accounts').catch(() => []),
         apiRequest<Category[] | { data: Category[] }>('/categories').catch(() => []),
       ]);
@@ -251,8 +320,9 @@ export function DashboardScreen({
       setAccounts(loadedAccounts);
       setCategories(loadedCategories);
 
-      if (loadedAccounts.length > 0) {
-        setSelectedAccountId((prev) => prev ?? loadedAccounts[0].id);
+      const firstActive = loadedAccounts.find((a) => Boolean(a.is_active));
+      if (firstActive) {
+        setSelectedAccountId((prev) => prev ?? firstActive.id);
       }
     } catch (error: any) {
       Alert.alert('Error', error.message || 'No se pudo cargar el dashboard');
@@ -265,7 +335,7 @@ export function DashboardScreen({
   useEffect(() => {
     setLoading(true);
     loadDashboard();
-  }, [loadDashboard]);
+  }, [loadDashboard, refreshTrigger]);
 
   function handleRefresh() {
     setRefreshing(true);
@@ -287,28 +357,110 @@ export function DashboardScreen({
   }
 
   function openQuickModal(expense: boolean) {
+    if (activeAccounts.length === 0) {
+      Alert.alert(
+        'Sin cuentas activas',
+        'Activa o crea al menos una cuenta en Catálogos antes de registrar movimientos.',
+        [
+          { text: 'Ir a Catálogos', onPress: onOpenCatalog },
+          { text: 'Cancelar', style: 'cancel' },
+        ]
+      );
+      return;
+    }
+
     setEditingTx(null);
     setIsExpense(expense);
     setAmount('');
     setConcept('');
+    setOccurredAtInput(toEditableDateTime(new Date()));
 
-    const matchingCats = categories.filter((cat) => Boolean(cat.is_expense) === expense);
-    const pool = matchingCats.length > 0 ? matchingCats : categories;
-    setSelectedCategoryId(pool[0]?.id ?? null);
-    if (!selectedAccountId && accounts[0]) {
-      setSelectedAccountId(accounts[0].id);
+    const matchingCats = categories.filter(
+      (cat) => Boolean(cat.is_expense) === expense && cat.name !== 'Transferencia'
+    );
+    setSelectedCategoryId(matchingCats[0]?.id ?? null);
+    if (!selectedAccountId || !activeAccounts.some((a) => a.id === selectedAccountId)) {
+      setSelectedAccountId(activeAccounts[0].id);
     }
     setModalVisible(true);
   }
 
   function openEditModal(tx: Transaction) {
+    if (Boolean(tx.is_transfer)) {
+      Alert.alert(
+        'Transferencia entre cuentas',
+        `${tx.concept}\nMonto: ${formatMoney(tx.amount)}\n\nPara revertirla, puedes eliminarla y volver a registrar el traspaso.`,
+        [
+          { text: 'Cerrar', style: 'cancel' },
+          {
+            text: 'Eliminar transferencia',
+            style: 'destructive',
+            onPress: () => confirmDelete(tx),
+          },
+        ]
+      );
+      return;
+    }
+
     setEditingTx(tx);
     setIsExpense(Boolean(tx.is_expense));
     setAmount(String(tx.amount));
     setConcept(tx.concept);
+    setOccurredAtInput(toEditableDateTime(tx.occurred_at));
     setSelectedAccountId(tx.account_id);
     setSelectedCategoryId(tx.category_id);
     setModalVisible(true);
+  }
+
+  function openTransferModal() {
+    if (activeAccounts.length < 2) {
+      Alert.alert(
+        'Se requieren 2 cuentas activas',
+        'Necesitas al menos dos cuentas activas (por ejemplo, Débito y Efectivo) para transferir dinero entre ellas.',
+        [
+          { text: 'Ir a Catálogos', onPress: onOpenCatalog },
+          { text: 'Cerrar', style: 'cancel' },
+        ]
+      );
+      return;
+    }
+
+    setFromAccountId(activeAccounts[0].id);
+    setToAccountId(activeAccounts[1].id);
+    setTransferAmount('');
+    setTransferConcept('');
+    setTransferVisible(true);
+  }
+
+  async function handleSaveTransfer() {
+    const numericAmount = parseFloat(transferAmount.replace(',', '.'));
+    if (Number.isNaN(numericAmount) || numericAmount <= 0) {
+      Alert.alert('Monto inválido', 'Ingresa una cantidad mayor a cero.');
+      return;
+    }
+    if (!fromAccountId || !toAccountId || fromAccountId === toAccountId) {
+      Alert.alert('Cuentas inválidas', 'Elige una cuenta origen y una cuenta destino distintas.');
+      return;
+    }
+
+    setTransferring(true);
+    try {
+      await apiRequest('/transfers', {
+        method: 'POST',
+        body: JSON.stringify({
+          from_account_id: fromAccountId,
+          to_account_id: toAccountId,
+          amount: numericAmount,
+          concept: transferConcept.trim() || null,
+        }),
+      });
+      setTransferVisible(false);
+      loadDashboard();
+    } catch (error: any) {
+      Alert.alert('Error al transferir', error.message || 'No se pudo completar la transferencia');
+    } finally {
+      setTransferring(false);
+    }
   }
 
   async function handleSaveTransaction() {
@@ -326,6 +478,15 @@ export function DashboardScreen({
       return;
     }
 
+    const isoOccurredAt = parseEditableDateTime(occurredAtInput);
+    if (!isoOccurredAt) {
+      Alert.alert(
+        'Fecha u hora inválida',
+        'Usa el formato AAAA-MM-DD HH:mm (ejemplo: 2026-12-16 15:30).'
+      );
+      return;
+    }
+
     setSaving(true);
     try {
       const endpoint = editingTx ? `/transactions/${editingTx.id}` : '/transactions';
@@ -339,6 +500,7 @@ export function DashboardScreen({
           is_expense: isExpense,
           amount: numericAmount,
           concept: concept.trim(),
+          occurred_at: isoOccurredAt,
         }),
       });
       setModalVisible(false);
@@ -353,7 +515,7 @@ export function DashboardScreen({
 
   function confirmDelete(tx: Transaction) {
     Alert.alert(
-      'Eliminar movimiento',
+      Boolean(tx.is_transfer) ? 'Eliminar transferencia' : 'Eliminar movimiento',
       `¿Borrar "${tx.concept}" por ${formatMoney(tx.amount)}?`,
       [
         { text: 'Cancelar', style: 'cancel' },
@@ -373,36 +535,13 @@ export function DashboardScreen({
     );
   }
 
-  function openMenu() {
-    Alert.alert(
-      user?.name ?? 'Cuenta TRG',
-      user?.email ?? '',
-      [
-        { text: 'Mis metas de ahorro', onPress: onOpenGoals },
-        { text: 'Cuentas y categorías', onPress: onOpenCatalog },
-        {
-          text: 'Mes actual',
-          onPress: () => {
-            const current = new Date();
-            setYear(current.getFullYear());
-            setMonth(current.getMonth() + 1);
-          },
-        },
-        { text: 'Actualizar datos', onPress: handleRefresh },
-        { text: 'Cerrar sesión', style: 'destructive', onPress: logout },
-        { text: 'Cancelar', style: 'cancel' },
-      ]
-    );
-  }
-
-  // Totales del mes (soporta "expenses" y "expense")
+  // Flujo mensual (solo ingresos y gastos reales del mes seleccionado)
   const income = Number(summary?.totals?.income ?? 0);
   const expenses = Number(
-    summary?.totals?.expenses ?? (summary?.totals as any)?.expense ?? 0
+    summary?.totals?.expense ?? (summary?.totals as any)?.expense ?? 0
   );
-  const balance = Number(summary?.totals?.balance ?? income - expenses);
 
-  // Barras verticales del informe financiero calculadas desde by_category
+  // Barras verticales del informe financiero
   const chartItems = useMemo(() => {
     const rawExpenses = (summary?.by_category ?? []).filter(
       (item) => Boolean(item.is_expense) && Number(item.total) > 0
@@ -456,25 +595,32 @@ export function DashboardScreen({
     }));
   }, [summary]);
 
+  // Últimos 5 movimientos recientes
   const filteredTransactions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return transactions.slice(0,5);
-    return transactions.filter(
-      (tx) =>
-        tx.concept.toLowerCase().includes(q) ||
-        (tx.category?.name ?? '').toLowerCase().includes(q) ||
-        (tx.account?.name ?? '').toLowerCase().includes(q)
-    ).slice(0,5);
+    const list = q
+      ? transactions.filter(
+          (tx) =>
+            tx.concept.toLowerCase().includes(q) ||
+            (tx.category?.name ?? '').toLowerCase().includes(q) ||
+            (tx.account?.name ?? '').toLowerCase().includes(q)
+        )
+      : transactions;
+
+    return list.slice(0, 5);
   }, [transactions, searchQuery]);
 
+  // Categorías estrictamente filtradas por Gasto o Ingreso
   const modalCategories = useMemo(() => {
-    const filtered = categories.filter((cat) => Boolean(cat.is_expense) === isExpense);
-    return filtered.length > 0 ? filtered : categories;
+    return categories.filter(
+      (cat) => Boolean(cat.is_expense) === isExpense && cat.name !== 'Transferencia'
+    );
   }, [categories, isExpense]);
 
   const firstName = (user?.name ?? 'Usuario').split(' ')[0];
   const initials = (user?.name ?? 'TR')
     .split(' ')
+    .filter(Boolean)
     .map((p) => p[0])
     .join('')
     .slice(0, 2)
@@ -485,7 +631,7 @@ export function DashboardScreen({
       <ScrollView
         ref={scrollRef}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 36 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -494,7 +640,7 @@ export function DashboardScreen({
           />
         }
       >
-        {/* ─── 1. Cabecera curva luminosa + Saldo disponible ─── */}
+        {/* ─── 1. Cabecera curva luminosa + Saldo disponible real ─── */}
         <LinearGradient
           colors={c.heroGradient}
           start={{ x: 0, y: 0 }}
@@ -502,18 +648,28 @@ export function DashboardScreen({
           style={[styles.heroContainer, { paddingTop: insets.top + 10 }]}
         >
           <Animated.View entering={FadeInDown.duration(380)} style={styles.topBar}>
-            {/**
-            <Tap onPress={openMenu} to={0.9}>
-              <View style={styles.circleBtn}>
-                <Menu size={19} color="#FAFAFA" strokeWidth={2.2} />
+            <Tap onPress={openTransferModal} to={0.9}>
+              <View style={styles.transferTopBtn}>
+                <ArrowLeftRight size={17} color={ACCENT} strokeWidth={2.2} />
+                <Text style={styles.transferTopText}>Transferir</Text>
               </View>
             </Tap>
-            */}
+
             <Tap onPress={onOpenProfile} to={0.9}>
               <View style={styles.avatarRing}>
                 <Text style={styles.avatarText}>{initials}</Text>
               </View>
             </Tap>
+          </Animated.View>
+
+          <Animated.View
+            entering={FadeInDown.delay(60).duration(420)}
+            style={styles.greetingRow}
+          >
+            <View>
+              <Text style={styles.greetingLight}>Bienvenido</Text>
+              <Text style={styles.greetingBold}>{firstName}!</Text>
+            </View>
 
             <Tap
               onPress={() => {
@@ -529,21 +685,17 @@ export function DashboardScreen({
           </Animated.View>
 
           <Animated.View
-            entering={FadeInDown.delay(60).duration(420)}
-            style={styles.greetingRow}
-          >
-            <View>
-              <Text style={styles.greetingLight}>Bienvenido</Text>
-              <Text style={styles.greetingBold}>{firstName}!</Text>
-            </View>
-          </Animated.View>
-
-          <Animated.View
             entering={FadeInDown.delay(120).duration(450)}
             style={[styles.balanceCard, { backgroundColor: c.heroCard }]}
           >
-            <Text style={styles.balanceLabel}>Saldo disponible</Text>
-            <Text style={styles.balanceValue}>{formatMoney(balance)}</Text>
+            <View style={styles.balanceHeaderRow}>
+              <Text style={styles.balanceLabel}>Saldo disponible</Text>
+              <Text style={styles.balanceAccountsCount}>
+                {activeAccounts.length}{' '}
+                {activeAccounts.length === 1 ? 'cuenta activa' : 'cuentas activas'}
+              </Text>
+            </View>
+            <Text style={styles.balanceValue}>{formatMoney(availableBalance)}</Text>
           </Animated.View>
         </LinearGradient>
 
@@ -555,7 +707,7 @@ export function DashboardScreen({
           >
             <View style={styles.summaryRow}>
               <Text style={[styles.summaryLabel, { color: c.muted }]}>
-                Ingresos recientes
+                Ingresos ({MONTHS_SHORT[month - 1]})
               </Text>
               <Text style={[styles.summaryValue, { color: c.fg }]}>
                 {formatMoney(income)}
@@ -564,7 +716,7 @@ export function DashboardScreen({
 
             <View style={styles.summaryRow}>
               <Text style={[styles.summaryLabel, { color: c.muted }]}>
-                Gastos recientes
+                Gastos ({MONTHS_SHORT[month - 1]})
               </Text>
               <Text style={[styles.summaryValue, { color: c.fg }]}>
                 {formatMoney(expenses)}
@@ -622,8 +774,9 @@ export function DashboardScreen({
             <Tap
               style={styles.actionFlex}
               onPress={() =>
-                onOpenTransactions ? onOpenTransactions() : scrollRef.current?.scrollTo({y: txSectionY, animated: true})
-                //scrollRef.current?.scrollTo({ y: txSectionY, animated: true })
+                onOpenTransactions
+                  ? onOpenTransactions()
+                  : scrollRef.current?.scrollTo({ y: txSectionY, animated: true })
               }
             >
               <View
@@ -650,7 +803,7 @@ export function DashboardScreen({
           {/* ─── 3. Informe financiero ─── */}
           <Animated.View
             entering={FadeInDown.delay(270).duration(420)}
-            style={[styles.reportSection, {backgroundColor: c.card, borderColor: c.border}]}
+            style={styles.reportSection}
           >
             <View style={styles.reportHeader}>
               <Text style={[styles.sectionTitle, { color: c.fg }]}>
@@ -666,9 +819,17 @@ export function DashboardScreen({
                 <Pressable onPress={() => changeMonth(-1)} hitSlop={8}>
                   <ChevronLeft size={15} color={ACCENT} />
                 </Pressable>
-                <Text style={[styles.monthText, { color: c.fg }]}>
-                  {MONTHS_SHORT[month - 1]} {year}
-                </Text>
+                <Pressable
+                  onPress={() => {
+                    const d = new Date();
+                    setYear(d.getFullYear());
+                    setMonth(d.getMonth() + 1);
+                  }}
+                >
+                  <Text style={[styles.monthText, { color: c.fg }]}>
+                    {MONTHS_SHORT[month - 1]} {year}
+                  </Text>
+                </Pressable>
                 <Pressable onPress={() => changeMonth(1)} hitSlop={8}>
                   <ChevronRight size={15} color={ACCENT} />
                 </Pressable>
@@ -729,7 +890,7 @@ export function DashboardScreen({
             )}
           </Animated.View>
 
-          {/* ─── 4. Movimientos recientes ─── */}
+          {/* ─── 4. Movimientos recientes (Últimos 5) ─── */}
           <View
             onLayout={(e) => setTxSectionY(e.nativeEvent.layout.y + 280)}
             style={styles.txSection}
@@ -796,45 +957,217 @@ export function DashboardScreen({
                   { backgroundColor: c.card, borderColor: c.border },
                 ]}
               >
-                {filteredTransactions.map((tx, idx) => (
-                  <Pressable
-                    key={tx.id}
-                    onPress={() => openEditModal(tx)}
-                    onLongPress={() => confirmDelete(tx)}
-                    style={[
-                      styles.txRow,
-                      idx === filteredTransactions.length - 1 && {
-                        borderBottomWidth: 0,
-                        paddingBottom: 0,
-                      },
-                    ]}
-                  >
-                    <View style={styles.txLeft}>
-                      <Text style={[styles.txConcept, { color: c.fg }]}>
-                        {tx.concept}
-                      </Text>
-                      <Text style={[styles.txMeta, { color: c.muted }]}>
-                        {tx.category?.name ?? 'Sin categoría'} ·{' '}
-                        {tx.account?.name ?? 'Cuenta'} ·{' '}
-                        {formatDate(tx.occurred_at)}
-                      </Text>
-                    </View>
-                    <Text
+                {filteredTransactions.map((tx, idx) => {
+                  const isTransfer = Boolean(tx.is_transfer);
+                  return (
+                    <Pressable
+                      key={tx.id}
+                      onPress={() => openEditModal(tx)}
+                      onLongPress={() => confirmDelete(tx)}
                       style={[
-                        styles.txAmount,
-                        { color: tx.is_expense ? '#EF4444' : '#22C55E' },
+                        styles.txRow,
+                        idx === filteredTransactions.length - 1 && {
+                          borderBottomWidth: 0,
+                          paddingBottom: 0,
+                        },
                       ]}
                     >
-                      {tx.is_expense ? '-' : '+'}
-                      {formatMoney(tx.amount)}
-                    </Text>
-                  </Pressable>
-                ))}
+                      <View style={styles.txLeft}>
+                        <Text style={[styles.txConcept, { color: c.fg }]}>
+                          {tx.concept}
+                        </Text>
+                        <Text style={[styles.txMeta, { color: c.muted }]}>
+                          {isTransfer
+                            ? 'Transferencia'
+                            : tx.category?.name ?? 'Sin categoría'}{' '}
+                          · {tx.account?.name ?? 'Cuenta'} ·{' '}
+                          {formatDate(tx.occurred_at)}
+                        </Text>
+                      </View>
+                      <Text
+                        style={[
+                          styles.txAmount,
+                          {
+                            color: isTransfer
+                              ? ACCENT
+                              : tx.is_expense
+                              ? '#EF4444'
+                              : '#22C55E',
+                          },
+                        ]}
+                      >
+                        {isTransfer ? '⇄ ' : tx.is_expense ? '-' : '+'}
+                        {formatMoney(tx.amount)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
             )}
           </View>
         </View>
       </ScrollView>
+
+      {/* ─── Modal: Transferencia entre cuentas ─── */}
+      <Modal
+        visible={transferVisible}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setTransferVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[styles.modalContainer, { backgroundColor: c.bg }]}
+        >
+          <View style={styles.modalHeader}>
+            <Text style={[styles.modalTitle, { color: c.fg }]}>
+              Transferir entre cuentas
+            </Text>
+            <Pressable
+              onPress={() => setTransferVisible(false)}
+              style={[
+                styles.modalClose,
+                { backgroundColor: c.card, borderColor: c.border },
+              ]}
+            >
+              <X size={18} color={c.fg} />
+            </Pressable>
+          </View>
+
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.modalBody}
+          >
+            <Text style={[styles.fieldCaption, { color: c.muted }]}>
+              Cuenta origen (de donde sale el dinero)
+            </Text>
+            <View style={styles.chipWrap}>
+              {activeAccounts.map((acc) => {
+                const active = acc.id === fromAccountId;
+                return (
+                  <Pressable
+                    key={acc.id}
+                    onPress={() => {
+                      setFromAccountId(acc.id);
+                      if (acc.id === toAccountId) {
+                        const other = activeAccounts.find((a) => a.id !== acc.id);
+                        setToAccountId(other?.id ?? null);
+                      }
+                    }}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? ACCENT : c.card,
+                        borderColor: active ? ACCENT : c.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: active ? ON_ACCENT : c.fg,
+                        fontWeight: '600',
+                        fontSize: 13,
+                      }}
+                    >
+                      {acc.name} ({formatMoney(acc.balance ?? 0)})
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={styles.transferArrowWrap}>
+              <View style={[styles.transferArrowBadge, { backgroundColor: c.card, borderColor: c.border }]}>
+                <ArrowDown size={16} color={ACCENT} />
+              </View>
+            </View>
+
+            <Text style={[styles.fieldCaption, { color: c.muted }]}>
+              Cuenta destino (a donde entra el dinero)
+            </Text>
+            <View style={styles.chipWrap}>
+              {activeAccounts.map((acc) => {
+                const active = acc.id === toAccountId;
+                const disabled = acc.id === fromAccountId;
+                return (
+                  <Pressable
+                    key={acc.id}
+                    disabled={disabled}
+                    onPress={() => setToAccountId(acc.id)}
+                    style={[
+                      styles.chip,
+                      {
+                        opacity: disabled ? 0.35 : 1,
+                        backgroundColor: active ? ACCENT : c.card,
+                        borderColor: active ? ACCENT : c.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: active ? ON_ACCENT : c.fg,
+                        fontWeight: '600',
+                        fontSize: 13,
+                      }}
+                    >
+                      {acc.name} ({formatMoney(acc.balance ?? 0)})
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={[styles.fieldCaption, { color: c.muted }]}>
+              Monto a transferir
+            </Text>
+            <TextInput
+              value={transferAmount}
+              onChangeText={setTransferAmount}
+              placeholder="0.00"
+              placeholderTextColor={c.faint}
+              keyboardType="decimal-pad"
+              selectionColor={ACCENT}
+              style={[
+                styles.modalInput,
+                {
+                  backgroundColor: c.card,
+                  borderColor: c.border,
+                  color: c.fg,
+                  fontSize: 24,
+                  fontWeight: '700',
+                },
+              ]}
+            />
+
+            <Text style={[styles.fieldCaption, { color: c.muted }]}>
+              Nota (opcional)
+            </Text>
+            <TextInput
+              value={transferConcept}
+              onChangeText={setTransferConcept}
+              placeholder="Ej. Retiro en cajero, Pago de TDC..."
+              placeholderTextColor={c.faint}
+              selectionColor={ACCENT}
+              style={[
+                styles.modalInput,
+                { backgroundColor: c.card, borderColor: c.border, color: c.fg },
+              ]}
+            />
+
+            <Pressable
+              onPress={handleSaveTransfer}
+              disabled={transferring}
+              style={styles.saveBtn}
+            >
+              {transferring ? (
+                <ActivityIndicator color={ON_ACCENT} />
+              ) : (
+                <Text style={styles.saveBtnText}>Confirmar transferencia</Text>
+              )}
+            </Pressable>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Modal>
 
       {/* ─── Modal rápido para Agregar / Editar Movimiento ─── */}
       <Modal
@@ -877,7 +1210,13 @@ export function DashboardScreen({
               ]}
             >
               <Pressable
-                onPress={() => setIsExpense(true)}
+                onPress={() => {
+                  setIsExpense(true);
+                  const firstCat = categories.find(
+                    (cat) => Boolean(cat.is_expense) && cat.name !== 'Transferencia'
+                  );
+                  setSelectedCategoryId(firstCat?.id ?? null);
+                }}
                 style={[
                   styles.segmentOption,
                   isExpense && { backgroundColor: ACCENT },
@@ -893,7 +1232,13 @@ export function DashboardScreen({
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => setIsExpense(false)}
+                onPress={() => {
+                  setIsExpense(false);
+                  const firstCat = categories.find(
+                    (cat) => !Boolean(cat.is_expense) && cat.name !== 'Transferencia'
+                  );
+                  setSelectedCategoryId(firstCat?.id ?? null);
+                }}
                 style={[
                   styles.segmentOption,
                   !isExpense && { backgroundColor: ACCENT },
@@ -949,9 +1294,40 @@ export function DashboardScreen({
               ]}
             />
 
+            <View style={styles.dateHeaderRow}>
+              <Text style={[styles.fieldCaption, { color: c.muted }]}>
+                Fecha y hora (AAAA-MM-DD HH:mm)
+              </Text>
+              <Pressable
+                onPress={() => setOccurredAtInput(toEditableDateTime(new Date()))}
+                style={[styles.miniPill, { backgroundColor: c.chipBg }]}
+              >
+                <Text style={[styles.miniPillText, { color: ACCENT }]}>Ahora</Text>
+              </Pressable>
+            </View>
+
+            <View
+              style={[
+                styles.dateInputRow,
+                { backgroundColor: c.card, borderColor: c.border },
+              ]}
+            >
+              <Clock size={17} color={ACCENT} />
+              <TextInput
+                value={occurredAtInput}
+                onChangeText={setOccurredAtInput}
+                placeholder="2026-12-16 15:30"
+                placeholderTextColor={c.faint}
+                selectionColor={ACCENT}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={[styles.dateTextInput, { color: c.fg }]}
+              />
+            </View>
+
             <Text style={[styles.fieldCaption, { color: c.muted }]}>Cuenta</Text>
             <View style={styles.chipWrap}>
-              {accounts.map((acc) => {
+              {activeAccounts.map((acc) => {
                 const active = acc.id === selectedAccountId;
                 return (
                   <Pressable
@@ -982,34 +1358,40 @@ export function DashboardScreen({
             <Text style={[styles.fieldCaption, { color: c.muted }]}>
               Categoría
             </Text>
-            <View style={styles.chipWrap}>
-              {modalCategories.map((cat) => {
-                const active = cat.id === selectedCategoryId;
-                return (
-                  <Pressable
-                    key={cat.id}
-                    onPress={() => setSelectedCategoryId(cat.id)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: active ? ACCENT : c.card,
-                        borderColor: active ? ACCENT : c.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={{
-                        color: active ? ON_ACCENT : c.fg,
-                        fontWeight: '600',
-                        fontSize: 13,
-                      }}
+            {modalCategories.length === 0 ? (
+              <Text style={{ color: c.muted, fontSize: 13 }}>
+                No tienes categorías de {isExpense ? 'gasto' : 'ingreso'}. Créala en Catálogos.
+              </Text>
+            ) : (
+              <View style={styles.chipWrap}>
+                {modalCategories.map((cat) => {
+                  const active = cat.id === selectedCategoryId;
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      onPress={() => setSelectedCategoryId(cat.id)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: active ? ACCENT : c.card,
+                          borderColor: active ? ACCENT : c.border,
+                        },
+                      ]}
                     >
-                      {cat.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+                      <Text
+                        style={{
+                          color: active ? ON_ACCENT : c.fg,
+                          fontWeight: '600',
+                          fontSize: 13,
+                        }}
+                      >
+                        {cat.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
 
             <Pressable
               onPress={handleSaveTransaction}
@@ -1058,13 +1440,19 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  circleBtn: {
-    width: 42,
+  transferTopBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
     height: 42,
+    paddingHorizontal: 15,
     borderRadius: 21,
     backgroundColor: '#121214',
-    alignItems: 'center',
-    justifyContent: 'center',
+  },
+  transferTopText: {
+    color: '#FAFAFA',
+    fontSize: 13.5,
+    fontWeight: '700',
   },
   avatarRing: {
     width: 42,
@@ -1117,9 +1505,19 @@ const styles = StyleSheet.create({
     minHeight: 118,
     justifyContent: 'space-between',
   },
+  balanceHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   balanceLabel: {
     color: '#A1A1AA',
     fontSize: 13.5,
+    fontWeight: '500',
+  },
+  balanceAccountsCount: {
+    color: '#71717A',
+    fontSize: 12,
     fontWeight: '500',
   },
   balanceValue: {
@@ -1170,19 +1568,16 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   actionSub: {
-    fontSize: 10.8,
+    fontSize: 11.5,
     fontWeight: '500',
   },
   actionTitle: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
     marginTop: 1,
   },
   reportSection: {
     gap: 16,
-    padding: 18,
-    borderRadius: 22,
-    borderWidth: 1,
   },
   reportHeader: {
     flexDirection: 'row',
@@ -1294,7 +1689,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#e8e8e9',
+    borderBottomColor: '#26262A',
   },
   txLeft: {
     flex: 1,
@@ -1368,6 +1763,35 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     fontSize: 16,
   },
+  dateHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  miniPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  miniPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  dateInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1.5,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 50,
+  },
+  dateTextInput: {
+    flex: 1,
+    fontSize: 15.5,
+    fontWeight: '500',
+  },
   chipWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1378,6 +1802,18 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     borderRadius: 12,
     borderWidth: 1,
+  },
+  transferArrowWrap: {
+    alignItems: 'center',
+    marginVertical: 2,
+  },
+  transferArrowBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   saveBtn: {
     marginTop: 14,
