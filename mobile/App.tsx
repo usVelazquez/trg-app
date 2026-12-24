@@ -16,6 +16,14 @@ function RootNavigator() {
   const { user, isLoading } = useAuth();
   const [authScreen, setAuthScreen] = useState<'login' | 'register'>('login');
   const [appScreen, setAppScreen] = useState<AppTab | 'profile'>('dashboard');
+  const [dashboardRefreshKey, setDashboardRefreshKey] = useState(0);
+
+  function handleNavigate(next: AppTab | 'profile') {
+    if(next === 'dashboard') {
+      setDashboardRefreshKey((k) => +1);
+    }
+    setAppScreen(next);
+  }
 
   if (isLoading) {
     return (
@@ -30,6 +38,7 @@ function RootNavigator() {
       <View style={styles.appShell}>
         {appScreen === 'dashboard' && (
           <DashboardScreen
+            refreshTrigger={dashboardRefreshKey}
             onOpenTransactions={() => setAppScreen('transactions')}
             onOpenCatalog={() => setAppScreen('catalog')}
             onOpenGoals={() => setAppScreen('goals')}
@@ -37,20 +46,20 @@ function RootNavigator() {
           />
         )}
         {appScreen === 'transactions' && (
-          <TransactionsScreen onBack={() => setAppScreen('dashboard')} />
+          <TransactionsScreen onBack={() => handleNavigate('dashboard')} />
         )}
         {appScreen === 'goals' && (
-          <SavingGoalsScreen onBack={() => setAppScreen('dashboard')} />
+          <SavingGoalsScreen onBack={() => handleNavigate('dashboard')} />
         )}
         {appScreen === 'catalog' && (
-          <CatalogScreen onBack={() => setAppScreen('dashboard')} />
+          <CatalogScreen onBack={() => handleNavigate('dashboard')} />
         )}
         {appScreen === 'profile' && (
-        <ProfileScreen onBack={() => setAppScreen('dashboard')} />
+        <ProfileScreen onBack={() => handleNavigate('dashboard')} />
         )}
 
         {appScreen !== 'profile' && (
-          <BottomNav active={appScreen} onChange={setAppScreen} />
+          <BottomNav active={appScreen} onChange={handleNavigate} />
         )}
       </View>
     );
