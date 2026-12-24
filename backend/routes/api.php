@@ -24,7 +24,7 @@ Route::prefix('v1')->group(function() {
         Route::post('/saving-goals/{savingGoal}/contribute', [SavingGoalController::class, 'contribute']);
         Route::patch('/profile', [ProfileController::class, 'update']);
         Route::delete('/profile', [ProfileController::class, 'destroy']);
-        Route::post('/transfer', [TransferController::class, 'store']);
+        Route::post('/transfers', [TransferController::class, 'store']);
 
         Route::apiResource('accounts', AccountController::class)->except(['show']);
         Route::apiResource('categories', CategoryController::class)->except(['show']);
