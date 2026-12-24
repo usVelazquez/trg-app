@@ -51,4 +51,7 @@ class User extends Authenticatable
     public function savingGoals(): HasMany {
         return $this->hasMany(SavingGoal::class);
     }
+    public function budgets(): HasMany {
+        return $this->hasMany(Budget::class);
+    }
 }
