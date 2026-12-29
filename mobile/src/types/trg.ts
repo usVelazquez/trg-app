@@ -75,3 +75,34 @@ export interface SavingGoal {
     saved_amount: string;
     deadline: string | null;
 }
+
+export type BudgetStatus = 'ok' | 'warning' | 'exceeded';
+
+export interface BudgetItem {
+  id: number;
+  category_id: number;
+  category_name: string;
+  year: number;
+  month: number;
+  limit_amount: number;
+  spent_amount: number;
+  remaining_amount: number;
+  percentage: number;
+  status: BudgetStatus;
+}
+
+export interface BudgetsResponse {
+  period: {
+    year: number;
+    month: number;
+  };
+  totals: {
+    total_limit: number;
+    total_spent: number;
+    total_remaining: number;
+    percentage: number;
+    warning_count: number;
+    exceeded_count: number;
+  };
+  data: BudgetItem[];
+}
