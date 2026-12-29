@@ -6,9 +6,9 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeftRight, Home, Target, Wallet } from 'lucide-react-native';
+import { ArrowLeftRight, Gauge, Home, Target, Wallet } from 'lucide-react-native';
 
-export type AppTab = 'dashboard' | 'transactions' | 'goals' | 'catalog';
+export type AppTab = 'dashboard' | 'transactions' | 'goals' | 'catalog' | 'budgets';
 
 const ACCENT = '#F59E0B';
 const ON_ACCENT = '#0A0A0A';
@@ -17,6 +17,7 @@ const SPRING = { damping: 18, stiffness: 260, mass: 0.7 };
 const TABS: { key: AppTab; label: string; Icon: typeof Home }[] = [
   { key: 'dashboard', label: 'Inicio', Icon: Home },
   { key: 'transactions', label: 'Movimientos', Icon: ArrowLeftRight},
+  { key: 'budgets', label: 'Límites', Icon: Gauge},
   { key: 'goals', label: 'Metas', Icon: Target },
   { key: 'catalog', label: 'Catálogos', Icon: Wallet },
 ];
@@ -115,8 +116,8 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    padding: 6,
+    gap: 4,
+    padding: 5,
     borderRadius: 999,
     borderWidth: 1,
     shadowColor: '#000',
@@ -129,9 +130,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
+    gap: 6,
     height: 44,
-    paddingHorizontal: 16,
+    paddingHorizontal: 13,
     borderRadius: 999,
   },
   tabItemActive: {
