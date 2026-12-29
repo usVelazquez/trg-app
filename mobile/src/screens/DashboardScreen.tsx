@@ -25,6 +25,7 @@ import Animated, {
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowLeftRight,
   CheckCircle2,
@@ -40,6 +41,7 @@ import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import {
   Account,
+  BudgetsResponse,
   Category,
   CategorySummary,
   PaginatedResponse,
@@ -94,6 +96,12 @@ function formatMoney(value: number | string): string {
     maximumFractionDigits: 2,
   }).format(Math.abs(safe));
   return `${safe < 0 ? '-' : ''}$ ${formatted}`;
+}
+
+function sanitizeDecimal(text: string): string {
+  const normalized = text.replace(',', '.').replace(/[^0-9.]/g, '');
+  const parts = normalized.split('.');
+  return parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : normalized;
 }
 
 function formatDate(dateString: string): string {
@@ -242,12 +250,13 @@ function ChartColumn({
 export function DashboardScreen({
   refreshTrigger = 0,
   onOpenTransactions,
+  onOpenBudgets,
   onOpenCatalog,
-  onOpenGoals,
   onOpenProfile,
 }: {
   refreshTrigger?: number;
   onOpenTransactions?: () => void;
+  onOpenBudgets?: () => void;
   onOpenCatalog?: () => void;
   onOpenGoals?: () => void;
   onOpenProfile?: () => void;
@@ -256,13 +265,17 @@ export function DashboardScreen({
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const scrollRef = useRef<ScrollView>(null);
-  const [txSectionY, setTxSectionY] = useState(0);
+  const prevRefreshTriggerRef = useRef(refreshTrigger);
+
+  const [bodyY, setBodyY] = useState(0);
+  const [txOffsetY, setTxOffsetY] = useState(0);
 
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
 
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
+  const [budgetTotals, setBudgetTotals] = useState<BudgetsResponse['totals'] | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -298,6 +311,16 @@ export function DashboardScreen({
     [accounts]
   );
 
+  // Cuentas seleccionables en el modal (incluye la cuenta actual si se edita un movimiento viejo de cuenta inactiva)
+  const modalAccounts = useMemo(() => {
+    if (!editingTx) return activeAccounts;
+    if (activeAccounts.some((a) => a.id === editingTx.account_id)) {
+      return activeAccounts;
+    }
+    const currentAcc = accounts.find((a) => a.id === editingTx.account_id);
+    return currentAcc ? [currentAcc, ...activeAccounts] : activeAccounts;
+  }, [activeAccounts, accounts, editingTx]);
+
   // Saldo disponible REAL acumulado en cuentas activas
   const availableBalance = useMemo(() => {
     return activeAccounts.reduce((sum, acc) => sum + Number(acc.balance ?? 0), 0);
@@ -305,14 +328,16 @@ export function DashboardScreen({
 
   const loadDashboard = useCallback(async () => {
     try {
-      const [summaryRes, txRes, accRes, catRes] = await Promise.all([
+      const [summaryRes, txRes, accRes, catRes, budgetRes] = await Promise.all([
         apiRequest<SummaryResponse>(`/summary?year=${year}&month=${month}`),
         apiRequest<PaginatedResponse<Transaction>>('/transactions?per_page=15'),
         apiRequest<Account[] | { data: Account[] }>('/accounts').catch(() => []),
         apiRequest<Category[] | { data: Category[] }>('/categories').catch(() => []),
+        apiRequest<BudgetsResponse>(`/budgets?year=${year}&month=${month}`).catch(() => null),
       ]);
 
       setSummary(summaryRes);
+      setBudgetTotals(budgetRes?.totals ?? null);
       setTransactions(Array.isArray(txRes) ? txRes : txRes.data ?? []);
 
       const loadedAccounts = unwrapList(accRes);
@@ -335,11 +360,26 @@ export function DashboardScreen({
   useEffect(() => {
     setLoading(true);
     loadDashboard();
-  }, [loadDashboard, refreshTrigger]);
+  }, [loadDashboard]);
+
+  // Recarga silenciosa al volver a la pestaña Inicio
+  useEffect(() => {
+    if (refreshTrigger !== prevRefreshTriggerRef.current) {
+      prevRefreshTriggerRef.current = refreshTrigger;
+      loadDashboard();
+    }
+  }, [refreshTrigger, loadDashboard]);
 
   function handleRefresh() {
     setRefreshing(true);
     loadDashboard();
+  }
+
+  function scrollToTransactions() {
+    scrollRef.current?.scrollTo({
+      y: Math.max(0, bodyY + txOffsetY - 16),
+      animated: true,
+    });
   }
 
   function changeMonth(delta: number) {
@@ -354,6 +394,12 @@ export function DashboardScreen({
     }
     setMonth(nextMonth);
     setYear(nextYear);
+  }
+
+  function applyQuickDate(offsetDays: number) {
+    const target = new Date();
+    target.setDate(target.getDate() + offsetDays);
+    setOccurredAtInput(toEditableDateTime(target));
   }
 
   function openQuickModal(expense: boolean) {
@@ -433,7 +479,7 @@ export function DashboardScreen({
   }
 
   async function handleSaveTransfer() {
-    const numericAmount = parseFloat(transferAmount.replace(',', '.'));
+    const numericAmount = parseFloat(transferAmount);
     if (Number.isNaN(numericAmount) || numericAmount <= 0) {
       Alert.alert('Monto inválido', 'Ingresa una cantidad mayor a cero.');
       return;
@@ -464,7 +510,7 @@ export function DashboardScreen({
   }
 
   async function handleSaveTransaction() {
-    const numericAmount = parseFloat(amount.replace(',', '.'));
+    const numericAmount = parseFloat(amount);
     if (Number.isNaN(numericAmount) || numericAmount <= 0) {
       Alert.alert('Monto inválido', 'Ingresa una cantidad mayor a cero.');
       return;
@@ -482,7 +528,7 @@ export function DashboardScreen({
     if (!isoOccurredAt) {
       Alert.alert(
         'Fecha u hora inválida',
-        'Usa el formato AAAA-MM-DD HH:mm (ejemplo: 2026-12-16 15:30).'
+        'Usa el formato AAAA-MM-DD HH:mm (ejemplo: 2026-12-28 15:30).'
       );
       return;
     }
@@ -538,8 +584,25 @@ export function DashboardScreen({
   // Flujo mensual (solo ingresos y gastos reales del mes seleccionado)
   const income = Number(summary?.totals?.income ?? 0);
   const expenses = Number(
-    summary?.totals?.expense ?? (summary?.totals as any)?.expense ?? 0
+    summary?.totals?.expenses ??
+      (summary?.totals as { expense?: number } | undefined)?.expense ??
+      0
   );
+
+  // Mensaje de alertas de presupuestos del mes
+  const alertHeadline = useMemo(() => {
+    if (!budgetTotals) return '';
+    const { exceeded_count: exceeded, warning_count: warning } = budgetTotals;
+    if (exceeded > 0 && warning > 0) {
+      return `${exceeded} excedida${exceeded > 1 ? 's' : ''} y ${warning} en alerta`;
+    }
+    if (exceeded > 0) {
+      return `${exceeded} categoría${exceeded > 1 ? 's' : ''} excedi${
+        exceeded > 1 ? 'eron' : 'ó'
+      } su límite`;
+    }
+    return `${warning} categoría${warning > 1 ? 's' : ''} cerca del límite`;
+  }, [budgetTotals]);
 
   // Barras verticales del informe financiero
   const chartItems = useMemo(() => {
@@ -674,7 +737,7 @@ export function DashboardScreen({
             <Tap
               onPress={() => {
                 setSearchOpen((prev) => !prev);
-                scrollRef.current?.scrollTo({ y: txSectionY, animated: true });
+                scrollToTransactions();
               }}
               to={0.92}
             >
@@ -700,7 +763,10 @@ export function DashboardScreen({
         </LinearGradient>
 
         {/* ─── 2. Cuerpo principal ─── */}
-        <View style={styles.body}>
+        <View
+          onLayout={(e) => setBodyY(e.nativeEvent.layout.y)}
+          style={styles.body}
+        >
           <Animated.View
             entering={FadeInDown.delay(170).duration(420)}
             style={styles.summaryRows}
@@ -774,9 +840,7 @@ export function DashboardScreen({
             <Tap
               style={styles.actionFlex}
               onPress={() =>
-                onOpenTransactions
-                  ? onOpenTransactions()
-                  : scrollRef.current?.scrollTo({ y: txSectionY, animated: true })
+                onOpenTransactions ? onOpenTransactions() : scrollToTransactions()
               }
             >
               <View
@@ -890,9 +954,43 @@ export function DashboardScreen({
             )}
           </Animated.View>
 
+          {/* ─── Banner de alerta de presupuestos ─── */}
+          {budgetTotals &&
+            (budgetTotals.warning_count > 0 || budgetTotals.exceeded_count > 0) && (
+              <Tap onPress={onOpenBudgets} to={0.98}>
+                <View
+                  style={[
+                    styles.budgetAlertCard,
+                    {
+                      backgroundColor:
+                        budgetTotals.exceeded_count > 0
+                          ? 'rgba(239, 68, 68, 0.12)'
+                          : 'rgba(245, 158, 11, 0.12)',
+                      borderColor:
+                        budgetTotals.exceeded_count > 0 ? '#EF4444' : ACCENT,
+                    },
+                  ]}
+                >
+                  <AlertTriangle
+                    size={19}
+                    color={budgetTotals.exceeded_count > 0 ? '#EF4444' : ACCENT}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.budgetAlertTitle, { color: c.fg }]}>
+                      {alertHeadline}
+                    </Text>
+                    <Text style={[styles.budgetAlertSub, { color: c.muted }]}>
+                      Toca para revisar tus presupuestos de {MONTHS_SHORT[month - 1]}
+                    </Text>
+                  </View>
+                  <ChevronRight size={17} color={c.muted} />
+                </View>
+              </Tap>
+            )}
+
           {/* ─── 4. Movimientos recientes (Últimos 5) ─── */}
           <View
-            onLayout={(e) => setTxSectionY(e.nativeEvent.layout.y + 280)}
+            onLayout={(e) => setTxOffsetY(e.nativeEvent.layout.y)}
             style={styles.txSection}
           >
             <View style={styles.reportHeader}>
@@ -966,6 +1064,7 @@ export function DashboardScreen({
                       onLongPress={() => confirmDelete(tx)}
                       style={[
                         styles.txRow,
+                        { borderBottomColor: c.border },
                         idx === filteredTransactions.length - 1 && {
                           borderBottomWidth: 0,
                           paddingBottom: 0,
@@ -1077,7 +1176,12 @@ export function DashboardScreen({
             </View>
 
             <View style={styles.transferArrowWrap}>
-              <View style={[styles.transferArrowBadge, { backgroundColor: c.card, borderColor: c.border }]}>
+              <View
+                style={[
+                  styles.transferArrowBadge,
+                  { backgroundColor: c.card, borderColor: c.border },
+                ]}
+              >
                 <ArrowDown size={16} color={ACCENT} />
               </View>
             </View>
@@ -1122,7 +1226,7 @@ export function DashboardScreen({
             </Text>
             <TextInput
               value={transferAmount}
-              onChangeText={setTransferAmount}
+              onChangeText={(text) => setTransferAmount(sanitizeDecimal(text))}
               placeholder="0.00"
               placeholderTextColor={c.faint}
               keyboardType="decimal-pad"
@@ -1258,7 +1362,7 @@ export function DashboardScreen({
             <Text style={[styles.fieldCaption, { color: c.muted }]}>Monto</Text>
             <TextInput
               value={amount}
-              onChangeText={setAmount}
+              onChangeText={(text) => setAmount(sanitizeDecimal(text))}
               placeholder="0.00"
               placeholderTextColor={c.faint}
               keyboardType="decimal-pad"
@@ -1298,12 +1402,20 @@ export function DashboardScreen({
               <Text style={[styles.fieldCaption, { color: c.muted }]}>
                 Fecha y hora (AAAA-MM-DD HH:mm)
               </Text>
-              <Pressable
-                onPress={() => setOccurredAtInput(toEditableDateTime(new Date()))}
-                style={[styles.miniPill, { backgroundColor: c.chipBg }]}
-              >
-                <Text style={[styles.miniPillText, { color: ACCENT }]}>Ahora</Text>
-              </Pressable>
+              <View style={styles.quickDateGroup}>
+                <Pressable
+                  onPress={() => applyQuickDate(-1)}
+                  style={[styles.miniPill, { backgroundColor: c.chipBg }]}
+                >
+                  <Text style={[styles.miniPillText, { color: c.fg }]}>Ayer</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => applyQuickDate(0)}
+                  style={[styles.miniPill, { backgroundColor: c.chipBg }]}
+                >
+                  <Text style={[styles.miniPillText, { color: ACCENT }]}>Ahora</Text>
+                </Pressable>
+              </View>
             </View>
 
             <View
@@ -1316,7 +1428,7 @@ export function DashboardScreen({
               <TextInput
                 value={occurredAtInput}
                 onChangeText={setOccurredAtInput}
-                placeholder="2026-12-16 15:30"
+                placeholder="2026-12-28 15:30"
                 placeholderTextColor={c.faint}
                 selectionColor={ACCENT}
                 autoCapitalize="none"
@@ -1327,7 +1439,7 @@ export function DashboardScreen({
 
             <Text style={[styles.fieldCaption, { color: c.muted }]}>Cuenta</Text>
             <View style={styles.chipWrap}>
-              {activeAccounts.map((acc) => {
+              {modalAccounts.map((acc) => {
                 const active = acc.id === selectedAccountId;
                 return (
                   <Pressable
@@ -1650,6 +1762,23 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     maxWidth: 96,
   },
+  budgetAlertCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  budgetAlertTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  budgetAlertSub: {
+    fontSize: 12,
+    marginTop: 2,
+  },
   txSection: {
     gap: 14,
     marginTop: 4,
@@ -1689,7 +1818,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#26262A',
   },
   txLeft: {
     flex: 1,
@@ -1768,6 +1896,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: 4,
+  },
+  quickDateGroup: {
+    flexDirection: 'row',
+    gap: 6,
   },
   miniPill: {
     paddingHorizontal: 10,

@@ -11,6 +11,7 @@ import { RegisterScreen } from './src/screens/RegisterScreen';
 import { SavingGoalsScreen } from './src/screens/SavingGoalsScreen';
 import { TransactionsScreen } from './src/screens/TransactionsScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
+import { BudgetsScreen } from './src/screens/BudgetsScreen';
 
 function RootNavigator() {
   const { user, isLoading } = useAuth();
@@ -39,14 +40,18 @@ function RootNavigator() {
         {appScreen === 'dashboard' && (
           <DashboardScreen
             refreshTrigger={dashboardRefreshKey}
-            onOpenTransactions={() => setAppScreen('transactions')}
-            onOpenCatalog={() => setAppScreen('catalog')}
-            onOpenGoals={() => setAppScreen('goals')}
-            onOpenProfile={() => setAppScreen('profile')}
+            onOpenTransactions={() => handleNavigate('transactions')}
+            onOpenBudgets={() => handleNavigate('budgets')}
+            onOpenCatalog={() => handleNavigate('catalog')}
+            onOpenGoals={() => handleNavigate('goals')}
+            onOpenProfile={() => handleNavigate('profile')}
           />
         )}
         {appScreen === 'transactions' && (
           <TransactionsScreen onBack={() => handleNavigate('dashboard')} />
+        )}
+        {appScreen === 'budgets' && (
+          <BudgetsScreen onBack={() => handleNavigate('dashboard')} />
         )}
         {appScreen === 'goals' && (
           <SavingGoalsScreen onBack={() => handleNavigate('dashboard')} />
