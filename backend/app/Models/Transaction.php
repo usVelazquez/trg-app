@@ -20,7 +20,7 @@ class Transaction extends Model
 
     protected function casts(): array {
         return [
-            'is_expensive' => 'boolean',
+            'is_expense' => 'boolean',
             'is_transfer' => 'boolean',
             'amount' => 'decimal:2',
             'occurred_at' => 'datetime'];

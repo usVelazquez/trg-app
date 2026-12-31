@@ -16,7 +16,7 @@ return new class extends Migration
             $table->string('name', 75);
             $table->boolean('is_active')->default(true);
             $table->timestamps();
-            $table->foreignId('user_id')->constrained()->cascadeOnDelete; // Llave foranea
+            $table->foreignId('user_id')->constrained()->cascadeOnDelete(); // Llave foranea
         });
     }
 

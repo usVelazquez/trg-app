@@ -55,7 +55,7 @@ class AccountController extends Controller
 
         $account->update($data);
         $account->loadSum(['transactions as income_sum' => fn ($q) => $q->where('is_expense', false)], 'amount');
-        $account->loadSum(['transactions as expense_sum' => fn ($q) => $q->where('is_expense', false)], 'amount');
+        $account->loadSum(['transactions as expense_sum' => fn ($q) => $q->where('is_expense', true)], 'amount');
 
         return response()->json(['data' => $this->appendBalance($account)]);
     }

@@ -11,10 +11,10 @@ class Category extends Model
 {
     use SoftDeletes;
 
-    protected $fillable = ['user_id', 'name', 'is_expensive'];
+    protected $fillable = ['user_id', 'name', 'is_expense'];
 
     protected function casts(): array {
-        return['is_expensive' => 'boolean'];
+        return['is_expense' => 'boolean'];
     }
 
     public function user(): BelongsTo {

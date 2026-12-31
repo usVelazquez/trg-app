@@ -21,7 +21,7 @@ function RootNavigator() {
 
   function handleNavigate(next: AppTab | 'profile') {
     if(next === 'dashboard') {
-      setDashboardRefreshKey((k) => +1);
+      setDashboardRefreshKey((k) => k + 1);
     }
     setAppScreen(next);
   }

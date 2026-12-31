@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Models\Account;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,26 +18,36 @@ class TransferController extends Controller
             'from_account_id' => [
                 'required',
                 'integer',
-                Rule::exists('accounts', 'id')->where('user_id', $user->id),
+                Rule::exists('accounts', 'id')->where(function ($query) use ($user) {
+                    $query->where('user_id', $user->id)
+                        ->where('is_active', true)
+                        ->whereNull('deleted_at');
+                }),
             ],
             'to_account_id' => [
                 'required',
                 'integer',
                 'different:from_account_id',
-                Rule::exists('accounts', 'id')->where('user_id', $user->id),
+                Rule::exists('accounts', 'id')->where(function ($query) use ($user) {
+                    $query->where('user_id', $user->id)
+                        ->where('is_active', true)
+                        ->whereNull('deleted_at');
+                }),
             ],
             'amount' => ['required', 'numeric', 'min:0.01'],
             'concept' => ['nullable', 'string', 'max:255'],
             'occurred_at' => ['nullable', 'date'],
         ], [
-            'to_account_id.different' => 'La cuenta destino debe ser destina a la cuenta origen.',
+            'from_account_id.exists' => 'La cuenta origen debe existir y estar activa.',
+            'to_account_id.exists' => 'La cuenta destino debe existir y estar activa.',
+            'to_account_id.different' => 'La cuenta destino debe ser distinta a la cuenta origen.',
         ]);
 
-        $fromAccount = Account::findOrFail($validated['from_account_id']);
-        $toAccount = Account::findOrFail($validated['to_account_id']);
+        $fromAccount = $user->accounts()->where('is_active', true)->findOrFail($validated['from_account_id']);
+        $toAccount = $user->accounts()->where('is_active', true)->findOrFail($validated['to_account_id']);
 
         $groupId = (string) Str::uuid();
-        $occurredAt = $validated['ocurred_at'] ?? now();
+        $occurredAt = $validated['occurred_at'] ?? now();
         $note = trim((string) ($validated['concept'] ?? ''));
 
         $category = $user->categories()->firstOrCreate([
@@ -69,7 +78,8 @@ class TransferController extends Controller
                 'account_id' => $fromAccount->id,
                 'category_id' => $category->id,
                 'is_expense' => true,
-                'is_transfer_group_id' => $groupId,
+                'is_transfer' => true,
+                'transfer_group_id' => $groupId,
                 'amount' => $validated['amount'],
                 'concept' => $outConcept,
                 'occurred_at' => $occurredAt,

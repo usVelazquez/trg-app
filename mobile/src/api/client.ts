@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 
-export const TOKEN_KEY = 'trg-sanctum-token';
+export const TOKEN_KEY = 'trg_token';
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://backend.test/api/v1';
 
 export class ApiError extends Error {
@@ -27,7 +27,7 @@ export async function apiRequest<T>(
 
     const headers: Record<string, string> = {
         Accept: 'application/json',
-        'Content-Type': 'aplication/json',
+        'Content-Type': 'application/json',
         ...(options.headers as Record<string, string>),
     };
 

@@ -12,7 +12,7 @@ use Illuminate\Validation\Rule;
 class TransactionController extends Controller
 {
     public function index(Request $request): JsonResponse {
-        $perPage = min(max($request->integer('per-page', 15), 1), 100);
+        $perPage = min(max($request->integer('per_page', 15), 1), 100);
 
         $transaction = $request->user()
         ->transactions()
@@ -32,8 +32,8 @@ class TransactionController extends Controller
             $term = '%' . trim($request->string('search')->toString()) . '%';
             $transaction->where(function($q) use ($term) {
                 $q->where('concept', 'like', $term)
-                ->orderWhereHas('category', fn($c) => $c->where('name', 'like', $term))
-                ->orderWhereHas('account', fn($a) => $a->where('name', 'like', $term));
+                ->orWhereHas('category', fn($c) => $c->where('name', 'like', $term))
+                ->orWhereHas('account', fn($a) => $a->where('name', 'like', $term));
             });
         }
         return response()->json($transaction->paginate($perPage));
@@ -45,36 +45,40 @@ class TransactionController extends Controller
 
         return response()->json([
             'message' => 'Movimiento registrado',
-            'date' => $transaction,
-            'occurred_at' => ['nullable', 'date'],
+            'data' => $transaction,
         ], 201);
     }
 
     // Update transactions and manage account categories
     public function update(Request $request, Transaction $transaction): JsonResponse {
         abort_if($transaction->user_id !== $request->user()->id, 403, 'No autorizado');
+        abort_if($transaction->is_transfer, 422, 'Las transferencias no se editan; elimínala y créala de nuevo.');
 
         $validated = $request->validate([
             'account_id' => [
                 'sometimes',
-                'interger',
-                Rule::exists('accounts', 'id')->where('user_id', $request->user()->id),
+                'integer',
+                Rule::exists('accounts', 'id')
+                    ->where('user_id', $request->user()->id)
+                    ->whereNull('deleted_at'),
             ],
             'category_id' => [
                 'sometimes',
                 'integer',
-                Rule::exists('categories', 'id')->where('user_id', $request->user()->id),
+                Rule::exists('categories', 'id')
+                    ->where('user_id', $request->user()->id)
+                    ->whereNull('deleted_at'),
             ],
             'is_expense' => ['sometimes', 'boolean'],
-            'amount' => ['sometimes', 'numeric', 'min:0.01'],
-            'concept' => ['sometimes', 'string', 'max:255'],
+            'amount' => ['sometimes', 'numeric', 'min:0.01', 'max:9999999999.99'],
+            'concept' => ['sometimes', 'string', 'max:140'],
             'occurred_at' => ['sometimes', 'date'],
         ]);
         $transaction->update($validated);
 
         return response()->json([
             'message' => 'Movimiento actualizado',
-            'data' => $transaction->fresh(['account:id.name', 'categry:id,name,is_expense']),
+            'data' => $transaction->fresh(['account:id,name', 'category:id,name,is_expense']),
         ]);
     }
 

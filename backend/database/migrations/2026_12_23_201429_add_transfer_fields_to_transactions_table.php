@@ -12,10 +12,8 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('transactions', function (Blueprint $table) {
-            Schema::table('transactions', function(Blueprint $table) {
-                $table->boolean('is_transfer')->default(false)->after('is_expense')->index();
-                $table->uuid('transfer_group_id')->nullable()->after('is_transfer')->index();
-            });
+            $table->boolean('is_transfer')->default(false)->after('is_expense')->index();
+            $table->uuid('transfer_group_id')->nullable()->after('is_transfer')->index();
         });
     }
 

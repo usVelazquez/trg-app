@@ -13,7 +13,7 @@ class Account extends Model
 
     protected $fillable = ['user_id', 'name', 'is_active'];
 
-    protected function cast(): array {
+    protected function casts(): array {
         return['is_active' => 'boolean'];
     }
 

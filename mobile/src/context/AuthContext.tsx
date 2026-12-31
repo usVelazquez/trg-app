@@ -7,10 +7,8 @@ import React, {
 } from 'react';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { apiRequest } from '../api/client';
+import { apiRequest, TOKEN_KEY } from '../api/client';
 import { User } from '../types/trg';
-
-const TOKEN_KEY = 'trg_token';
 
 interface AuthResponse {
   token?: string;
@@ -42,7 +40,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      const res = await apiRequest<User | { data: User }>('/user');
+      const res = await apiRequest<User | { data: User }>('/me');
       const currentUser = 'data' in res && res.data ? res.data : (res as User);
       setUser(currentUser);
     } catch {

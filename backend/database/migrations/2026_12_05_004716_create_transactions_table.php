@@ -20,9 +20,9 @@ return new class extends Migration
             $table->timestamps();
 
             // Llaves foraneas
-            $table->foreignId('user_id')->constrained()->cascadeOnDelete;
-            $table->foreignId('account_id')->constrained()->cascadeOnDelete;
-            $table->foreignId('category_id')->constrained()->cascadeOnDelete;
+            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('account_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('category_id')->constrained()->cascadeOnDelete();
         });
     }
 

@@ -26,11 +26,11 @@ Route::prefix('v1')->group(function() {
         Route::patch('/profile', [ProfileController::class, 'update']);
         Route::delete('/profile', [ProfileController::class, 'destroy']);
         Route::post('/transfers', [TransferController::class, 'store']);
-        Route::post('/budget/copy-previous', [BudgetController::class, 'copyPrevious']);
+        Route::post('/budgets/copy-previous', [BudgetController::class, 'copyPrevious']);
 
         Route::apiResource('accounts', AccountController::class)->except(['show']);
         Route::apiResource('categories', CategoryController::class)->except(['show']);
-        Route::apiResource('transactions', TransactionController::class)->only(['index', 'store', 'destroy']);
+        Route::apiResource('transactions', TransactionController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::apiResource('saving-goals', SavingGoalController::class)->except(['show']);
         Route::apiResource('budgets', BudgetController::class)->except(['show']);
     });

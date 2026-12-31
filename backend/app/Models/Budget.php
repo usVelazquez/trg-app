@@ -9,7 +9,7 @@ use Override;
 class Budget extends Model
 {
     protected $fillable = [
-        'user_id ',
+        'user_id',
         'category_id',
         'year',
         'month',
@@ -18,8 +18,8 @@ class Budget extends Model
 
     protected function casts(): array {
         return [
-            'year' => 'interger',
-            'month' => 'interger',
+            'year' => 'integer',
+            'month' => 'integer',
             'limit_amount' => 'decimal:2',
         ];
     }

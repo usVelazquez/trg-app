@@ -116,7 +116,8 @@ class BudgetController extends Controller
                 Rule::exists('categories', 'id')->where(function ($query) use ($user) {
                     $query->where('user_id', $user->id)
                         ->where('is_expense', true)
-                        ->where('name', '!=', 'Transferencia');
+                        ->where('name', '!=', 'Transferencia')
+                        ->whereNull('deleted_at');
                 }),
             ],
             'year' => ['required', 'integer', 'min:2000', 'max:2100'],

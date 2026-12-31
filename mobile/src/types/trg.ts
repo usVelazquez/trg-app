@@ -55,7 +55,7 @@ export interface SummaryResponse {
     };
     totals: {
         income: number;
-        expense: number;
+        expenses: number;
         balance: number;
     };
     by_category: CategorySummary[];

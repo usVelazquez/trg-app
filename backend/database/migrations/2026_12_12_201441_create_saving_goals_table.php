@@ -13,7 +13,7 @@ return new class extends Migration
     {
         Schema::create('saving_goals', function(Blueprint $table) {
             $table->id();
-            $table->foreignId('user_id')->constrained()->cascadeOnDeleted();
+            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
             $table->string('name', 120);
             $table->decimal('target_amount', 12, 2);
             $table->decimal('saved_amount', 12, 2)->default(0);
